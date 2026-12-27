@@ -6,7 +6,7 @@ const HZ = 90, SKY = .6, UP = new THREE.Vector3(0, 1, 0);
 const SHARP = 1.25;                                  // x the default size = the pixels of the Quest 3 panels (2100 x 2200 per eye)
 const PLAIN = (r, g, b, o = {}) => { const m = new THREE.MeshBasicNodeMaterial(o); m.colorNode = vec4(r, g, b, 1); return m; };   // display colours
 
-export function setup({ renderer, scene, camera, me, stick, walk, light, thin, density, go, free, surface, VIEWS, F, uEye, setDusk, getDusk }) {
+export function setup({ renderer, scene, camera, me, stick, walk, light, thin, density, go, free, surface, blocked, title, VIEWS, F, uEye, setDusk, getDusk }) {
   const xr = renderer.xr;
   xr.enabled = true; xr.setReferenceSpaceType('local-floor');
   const rig = new THREE.Group(); scene.add(rig); rig.add(camera);
@@ -37,7 +37,7 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
   function paintMenu() {
     const c = cv.getContext('2d'), font = (s, wt = 400) => { c.font = `${wt} ${s}px Jost, Futura, sans-serif`; };
     c.clearRect(0, 0, W, H); c.fillStyle = '#24221e'; c.beginPath(); c.roundRect(0, 0, W, H, 40); c.fill();
-    c.fillStyle = '#f0eadf'; c.textBaseline = 'middle'; font(84); c.textAlign = 'left'; c.fillText('Farnsworth House', 64, 104);
+    c.fillStyle = '#f0eadf'; c.textBaseline = 'middle'; font(84); c.textAlign = 'left'; c.fillText(title, 64, 104);
     c.textAlign = 'center';
     for (const b of buttons) {
       c.fillStyle = b.strong ? '#f08a3c' : '#454037'; c.beginPath(); c.roundRect(b.x, b.y, b.w, b.h, 16); c.fill();
@@ -70,23 +70,23 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
     ray.addEventListener('connected', (e) => { p.src = e.data; body.visible = !e.data.hand && e.data.targetRayMode === 'tracked-pointer'; hands = pads.some((k) => k?.src?.hand); paintMenu(); });
     ray.addEventListener('disconnected', () => { p.src = null; p.aim = false; body.visible = beam.visible = jm.visible = false; });
     ray.addEventListener('selectstart', () => { if (p.hot) { p.hot.act(); buzz(p, .5, 25); return; } p.aim = true; });
-    ray.addEventListener('selectend', () => { if (!p.aim) return; p.aim = false; if (p.target) { const t = p.target; buzz(p, .35, 20); fade(() => { me.x = t.x; me.z = t.z; me.h = surface(t.x / F, -t.z / F); me.y = me.h * F; place(); }); } else if (p.dirY > SKY) openMenu(); });
+    ray.addEventListener('selectend', () => { if (!p.aim) return; p.aim = false; if (p.target) { const t = p.target; buzz(p, .35, 20); fade(() => { me.x = t.x; me.z = t.z; me.h = surface(t.x / F, -t.z / F, t.y / F); me.y = me.h * F; place(); }); } else if (p.dirY > SKY) openMenu(); });
     return p;
   });
   const buzz = (p, k, ms) => p.src?.gamepad?.hapticActuators?.[0]?.pulse?.(k, ms);
 
   // arc of the teleport, then the closest free place to where it lands
-  const inCore = (x, y) => x > 40.04 && x < 64.67 && y > 13.2 && y < 24.2;
   function cast(p) {
     p.ray.getWorldPosition(v); p.ray.getWorldQuaternion(qt); w.set(0, 0, -1).applyQuaternion(qt); p.dirY = w.y; p.target = null; if (w.y > SKY) return;
-    const V0 = 7.5, vx = w.x * V0, vz = w.z * V0; let vy = w.y * V0 + 1.2, n = 0; const dt = .035, m = new THREE.Matrix4(), wasIn = surface(v.x / F, -v.z / F) > 4;
+    const V0 = 7.5, vx = w.x * V0, vz = w.z * V0; let vy = w.y * V0 + 1.2, n = 0; const dt = .035, m = new THREE.Matrix4(), wasIn = me.h > 4;
     for (let i = 0; i < 90; i++) {
-      v.x += vx * dt; v.y += vy * dt; v.z += vz * dt; vy -= 9.8 * dt;
-      const x = v.x / F, y = -v.z / F, s = surface(x, y);
+      const y0 = v.y; v.x += vx * dt; v.y += vy * dt; v.z += vz * dt; vy -= 9.8 * dt;
+      const x = v.x / F, y = -v.z / F, s = surface(x, y, y0 / F);
       if (i % 2 === 0 && n < DOTS) { const k = .006 + .005 * Math.min(4, i * dt * 3); dots.setMatrixAt(n++, m.makeScale(k, k, k).setPosition(v)); }
-      if ((s > 4 && inCore(x, y)) || (wasIn && s > 4 && v.y / F > 14.6)) break;
+      const wall = blocked(x, y, v.y / F, wasIn);
+      if (wall && !(v.y / F <= s)) break;
       if (v.y / F <= s) {
-        for (const r of [0, .15, .3, .5]) for (let a = 0; a < (r ? 8 : 1) && !p.target; a++) { const tx = v.x + Math.cos(a * .785) * r, tz = v.z + Math.sin(a * .785) * r, h = surface(tx / F, -tz / F); if (free(tx / F, -tz / F, h)) p.target = { x: tx, z: tz, y: h * F }; }
+        for (const r of [0, .15, .3, .5]) for (let a = 0; a < (r ? 8 : 1) && !p.target; a++) { const tx = v.x + Math.cos(a * .785) * r, tz = v.z + Math.sin(a * .785) * r, h = surface(tx / F, -tz / F, s); if (free(tx / F, -tz / F, h)) p.target = { x: tx, z: tz, y: h * F }; }
         break;
       }
     }
@@ -150,7 +150,7 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
     if (first) { first = false; lift = P.y < 1.3 ? 1.6 - P.y : 0; ry = me.yaw - headYaw(); me.y = me.h * F; place(); }   // seated visitors are raised to standing height
     // steps in the real room
     v.copy(head).applyAxisAngle(UP, ry).add(rig.position); const nx = v.x, nz = v.z;
-    if (Math.hypot(nx - lastX, nz - lastZ) > 0) { me.x = lastX = nx; me.z = lastZ = nz; if (free(nx / F, -nz / F, me.h)) me.h = surface(nx / F, -nz / F); }
+    if (Math.hypot(nx - lastX, nz - lastZ) > 0) { me.x = lastX = nx; me.z = lastZ = nz; if (free(nx / F, -nz / F, me.h)) me.h = surface(nx / F, -nz / F, me.h); }
     stick.x = stick.y = 0; for (const p of pads) buttonsOf(p);
     me.yaw = ry + headYaw(); walk(dt); light(dt); place();
     camWorld.set(P.x, P.y, P.z).applyAxisAngle(UP, ry).add(rig.position); headDir.set(0, 0, -1).applyQuaternion(headQ).applyAxisAngle(UP, ry);

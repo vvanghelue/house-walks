@@ -1,17 +1,18 @@
-// Farnsworth House walk: baked light (Blender Cycles) drawn with three.js / WebGPU (falls back to WebGL 2).
+// The walk shared by every house: baked light (Blender Cycles) drawn with three.js / WebGPU (falls back to WebGL 2).
+// A house gives its own module (house.js: materials, viewpoints, scenery, where to walk) and its data folder.
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, float, vec2, vec3, vec4, uniform, texture, attribute, uv, positionGeometry, positionWorld, normalWorld, cameraPosition, instanceIndex, hash,
   mix, pow, max, min, abs, clamp, smoothstep, step, floor, fract, dot, cross, normalize, reflect, atan, asin, sin, cos, exp, mod, dFdx, dFdy, varying,
   pass, agxToneMapping, luminance, screenCoordinate, interleavedGradientNoise, frontFacing, sRGBTransferOETF, time, texture3D, sqrt,
 } from 'three/tsl';
-import { grade as gradeJS, E_DAY, E_DUSK } from './grade.js';
+import { grade as gradeJS } from './grade.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 
+export async function run(H) {
+const [E_DAY, E_DUSK] = H.exposure;                  // camera exposure of the two states, outdoors
 const $ = (id) => document.getElementById(id);
 const F = 0.3048;                                   // the house is described in feet, as in the drawings
-const FL = 5.25, LT = 2.9167, CEIL = 14.667, L = 77.3, W = 28.667, GX = 22.02;
-const TX0 = -21.98, TX1 = 33.27, TY0 = -23.354, TY1 = -0.708, SX0 = 10.64, SX1 = 22.66;
 const coarse = matchMedia('(pointer: coarse)').matches, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ------------------------------------------------------------------ headset: WebXR needs the WebGL 2 backend, a lighter scene and no full-screen passes.
@@ -33,7 +34,7 @@ async function bytes(url) {
     const { done, value } = await rd.read();
     if (done) break;
     parts.push(value); got += value.length;
-    $('bar').value = got / total; $('msg').textContent = `Loading the house, the trees and their light: ${(got / 1e6).toFixed(0)} of ${(total / 1e6).toFixed(0)} MB`;
+    $('bar').value = got / total; $('msg').textContent = `${H.loading}: ${(got / 1e6).toFixed(0)} of ${(total / 1e6).toFixed(0)} MB`;
   }
   return new Blob(parts);
 }
@@ -44,7 +45,8 @@ if (LITE) renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // the mater
 try { await renderer.init(); } catch (e) { $('msg').textContent = 'This browser cannot draw the 3D view: it needs WebGPU or WebGL 2.'; throw e; }
 const maxTex = Math.min(renderer.backend.device?.limits.maxTextureDimension2D ?? renderer.backend.gl?.getParameter(3379) ?? 4096, PHONE ? (navigator.deviceMemory >= 6 ? 8192 : navigator.deviceMemory >= 4 ? 4096 : 3072) : 8192);
 
-const MIP = new Set(['env_day', 'env_dusk', 'envin_day', 'envin_dusk', 'slab', 'prima', 'teak', 'walnut', 'bark', 'albedo', 'pano_day', 'pano_dusk']);
+const FLAT = /^(A|B|C|S|ground)_/;                    // light maps
+const TILE = new RegExp(`^(${H.tiles})$`);           // textures that repeat, mirrored
 const T = {};
 async function loadTex(name) {
   const blob = new Blob([await bytes(`data/${name}.webp`)], { type: 'image/webp' });
@@ -56,12 +58,12 @@ async function loadTex(name) {
     bmp.close(); bmp = await createImageBitmap(blob, { ...o, resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
   }
   const t = new THREE.Texture(bmp);
-  t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = MIP.has(name);
+  t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = !FLAT.test(name);
   t.minFilter = t.generateMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-  t.wrapS = /^env|^pano/.test(name) ? THREE.RepeatWrapping : /prima|teak|walnut|bark/.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
-  t.wrapT = /prima|teak|walnut|bark/.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
+  t.wrapS = /^env|^pano/.test(name) ? THREE.RepeatWrapping : TILE.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
+  t.wrapT = TILE.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
   if (name === 'slab') t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  if (LITE && /^(A|B|ground)_/.test(name)) {         // light maps: only a few smaller levels, so that thin lines do not flicker far away and islands do not mix
+  if (LITE && FLAT.test(name)) {         // light maps: only a few smaller levels, so that thin lines do not flicker far away and islands do not mix
     t.mipmaps = [bmp]; for (let i = 1; i < 4; i++) t.mipmaps.push(await createImageBitmap(bmp, { resizeWidth: bmp.width >> i, resizeHeight: bmp.height >> i, resizeQuality: 'medium', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
     t.minFilter = THREE.LinearMipmapLinearFilter;
   }
@@ -90,7 +92,7 @@ const two = (n, c, read) => LITE ? Fn(() => {
 const lit = (n, c) => two(n, c, (t, q) => texture(t, q));
 const litLod = (n, c, l) => two(n, c, (t, q) => texture(t, q).level(l));
 const dirUV = (d) => vec2(atan(d.x, d.z.negate()).div(Math.PI * 2).add(.5), asin(clamp(d.y, -1, 1)).div(Math.PI).add(.5));
-const IN0 = vec3(GX * F, FL * F, -W * F), IN1 = vec3(L * F, CEIL * F, 0), INC = vec3(52 * F, (FL + 4.6) * F, -7 * F);
+const IN0 = vec3(H.room.x[0] * F, H.room.z[0] * F, -H.room.y[1] * F), IN1 = vec3(H.room.x[1] * F, H.room.z[1] * F, -H.room.y[0] * F), INC = vec3(H.room.eye[0] * F, H.room.eye[2] * F, -H.room.eye[1] * F);   // the main room, a box
 const insideAt = (p) => step(IN0.x.add(.02), p.x).mul(step(p.x, IN1.x)).mul(step(IN0.z, p.z)).mul(step(p.z, IN1.z)).mul(step(IN0.y.sub(.01), p.y)).mul(step(p.y, IN1.y));
 // reflections: outdoor panorama, or the room seen from its centre and re-projected on its walls
 const roomRefl = (p, r, l) => {
@@ -124,44 +126,17 @@ const camera = new THREE.PerspectiveCamera(44, 1, .05, 200);
 camera.rotation.order = 'YXZ';
 
 // ------------------------------------------------------------------ house
-const slabAt = (p, px, py) => {                            // 2'-9" x 2'-0" travertine slabs: 16 variants picked per slab, joints from the drawing
-  const g = vec2(p.x.div(F).sub(5.635).div(2.75), p.z.negate().div(F).sub(.33).div(2.0005));
-  const k2 = vec2(1 / F / 2.75, -1 / F / 2.0005), gx = px ? px.mul(k2) : dFdx(g), gy = py ? py.mul(k2) : dFdy(g);
-  const id = floor(g), f = fract(g);
-  const h = hash(id.x.add(id.y.mul(57)).add(1000)), h2 = hash(id.x.mul(31).add(id.y).add(4000));
-  const cell = vec2(floor(h.mul(4)), floor(h2.mul(4)));
-  const s = vec2(step(.5, fract(h.mul(9))), step(.5, fract(h2.mul(9))));
-  const q = mix(f, vec2(1).sub(f), s).mul(.97).add(.015);
-  const c = dec(texture(T.slab, cell.add(q).div(4)).grad(gx.div(4), gy.div(4)), 1);
-  const e = min(f, vec2(1).sub(f)).mul(vec2(2.75, 2)), w = max(length2(gx), length2(gy)).mul(1.2).add(.009);
-  const j = smoothstep(0, w, min(e.x, e.y)), k = float(.009).div(w);
-  return c.mul(mix(float(1), j.mul(.8).add(.2), clamp(k.mul(1.6), .12, 1)));
-};
-const length2 = (v) => v.length();
 const tuv = attribute('tuv', 'vec2'), luv = attribute('luv', 'vec2');
+const KIT = { THREE, F, LITE, PHONE, VR, still, man, arr, T, S, dec, lit, litLod, both, two, refl, dirUV, lum, paint, paintV, grade, groundUV, uEye, uDusk, uAdapt, uWind, scene, camera, tuv, luv };
 const wood = (n, w, h) => dec(texture(T[n], tuv.div(vec2(w, h))), S(n));
 const flat = (r, g, b) => vec3(r, g, b);
-const isTop = () => step(abs(positionWorld.y.sub(LT * F)), .004);
-// colour, specular at normal incidence, blur of the reflection
-const MATS = {
-  'White painted steel': () => [flat(.79, .785, .765), .04, 3.2], 'White plaster': () => [flat(.80, .79, .77), 0, 0], 'Precast concrete': () => [flat(.36, .35, .33), 0, 0],
-  'Travertine floor': () => [slabAt(positionWorld), .045, 2.4],
-  'Travertine terrace': () => [LITE ? Fn(() => {     // one of the two textures is read, never both
-    const c = vec3(0).toVar(), P = vec3(positionWorld).toVar(), q = tuv.yx.div(vec2(3.35, 2.44)).toVar(), gx = dFdx(q).toVar(), gy = dFdy(q).toVar(), dx = dFdx(P.xz).toVar(), dy = dFdy(P.xz).toVar();
-    If(isTop().greaterThan(.5), () => { c.assign(slabAt(P, dx, dy)); }).Else(() => { c.assign(dec(texture(T.slab, q).grad(gx, gy), 1)); });
-    return c.mul(.8);
-  })() : mix(dec(texture(T.slab, tuv.yx.div(vec2(3.35, 2.44))), 1), slabAt(positionWorld), isTop()).mul(.8), .03, 4],
-  'Travertine wall': () => [dec(texture(T.slab, tuv.div(vec2(3.35, 2.44))), 1), .035, 3],
-  'Primavera veneer': () => [wood('prima', 1.2, 2.4), .04, 2.6], 'Teak veneer': () => [wood('teak', .9, 1.8), .04, 2.6], 'Table wood': () => [wood('walnut', .9, 1.8), .045, 1.8],
-  'Cognac brown leather': () => [flat(.125, .039, .0185), .045, 3], 'Black leather': () => [flat(.018, .018, .02), .045, 3],
-  'Wool rug': () => [flat(.70, .67, .61), 0, 0], 'Shantung curtain': () => [flat(.76, .72, .635), 0, 0], 'White linen': () => [flat(.76, .75, .73), 0, 0],
-  'Birch log': () => [flat(.50, .44, .36), 0, 0], 'Ceramic': () => [flat(.05, .075, .07), .05, 1.5], 'Dark metal': () => [flat(.025, .025, .027), .05, 3],
-  'Brushed stainless': () => [flat(.16, .16, .165), .5, 2.6], 'Polished steel': () => [flat(0, 0, 0), .78, .6], 'Tar': () => [flat(.012, .012, .012), 0, 0], 'Roof gravel': () => [flat(.3, .29, .27), 0, 0],
-};
+Object.assign(KIT, { wood, flat });
+// colour, specular at normal incidence, blur of the reflection, own light
+const MATS = H.materials(KIT);
 function houseMaterial(name, group) {
-  const m = new THREE.MeshBasicNodeMaterial({ side: name === 'Shantung curtain' ? THREE.DoubleSide : THREE.FrontSide });
+  const m = new THREE.MeshBasicNodeMaterial({ side: H.twoSided?.includes(name) ? THREE.DoubleSide : THREE.FrontSide });
   m.name = name;
-  const [albedo, f0, blur] = MATS[name]();
+  const [albedo, f0, blur, glow] = MATS[name](group);
   const light = group === 'metal' ? both(vec3(1.1), vec3(.11)) : lit(group, luv);
   let c = albedo.mul(light);
   if (f0) {
@@ -170,6 +145,7 @@ function houseMaterial(name, group) {
     const occ = group === 'metal' ? float(1) : smoothstep(0, f0 > .3 ? .12 : .32, lum(light));
     c = c.add(refl(positionWorld, reflect(v, n), blur).mul(fr).mul(occ));
   }
+  if (glow) c = c.add(glow);
   m.colorNode = paint(c);
   return m;
 }
@@ -194,13 +170,11 @@ for (const m of man.mesh) {
 }
 
 // ------------------------------------------------------------------ ground, distant woods and sky
-function groundH(x, y) {                           // feet; same function as in the Blender scene
-  let h = .72 * Math.exp(-(((x - 16.6) / 15) ** 2) - ((y + 28) / 9) ** 2);
-  const c01 = (v) => Math.min(1, Math.max(0, v)), s = c01((-y - 60) / 130), n = c01((y - 70) / 300), d = c01(Math.hypot(x - 35, y - 5) / 90 - .55);
-  h += -8.5 * s * s * (3 - 2 * s) + 9 * n * n;
-  return h + d * (.8 * Math.sin(x * .043 + 1.3) * Math.cos(y * .037) + .35 * Math.sin(x * .11 + y * .09)) + .05 * Math.sin(x * .7) * Math.sin(y * .6 + 1);
-}
 const [CX, CY] = man.centre, RN = man.near;
+const groundH = man.height ? (() => {              // feet: from the heights stored with the scene, or the function of the house
+  const { n, lo, hi, z } = man.height, h = arr(Uint16Array, z), at = (i, j) => h[j * n + i], cl = (v) => Math.min(n - 1.001, Math.max(0, v));
+  return (x, y) => { const u = cl((x * F - CX + RN) / (2 * RN) * (n - 1)), v = cl((y * F - CY + RN) / (2 * RN) * (n - 1)), i = u | 0, j = v | 0, a = u - i, b = v - j; return (lo + (hi - lo) * ((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b) / 65535) / F; };
+})() : H.groundH;
 const heightTex = (() => {                         // the same heights for the grass, as a texture
   const n = 256, d = new Float32Array(n * n * 4);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) d[(j * n + i) * 4] = groundH((CX - RN + 2 * RN * (i + .5) / n) / F, (CY - RN + 2 * RN * (j + .5) / n) / F) * F;
@@ -208,17 +182,19 @@ const heightTex = (() => {                         // the same heights for the g
   const t = new THREE.DataTexture(h, n, n, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 })();
 {
-  const n = LITE ? 80 : 160, g = new THREE.PlaneGeometry(2 * RN, 2 * RN, n, n).rotateX(-Math.PI / 2).translate(CX, 0, -CY), p = g.attributes.position;
+  const n = man.height ? (man.height.n - 1) / (LITE ? 2 : 1) : LITE ? 80 : 160, g = new THREE.PlaneGeometry(2 * RN, 2 * RN, n, n).rotateX(-Math.PI / 2).translate(CX, 0, -CY), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, groundH(p.getX(i) / F, -p.getZ(i) / F) * F);
+  if (H.ground) g.computeVertexNormals();
   const m = new THREE.MeshBasicNodeMaterial(), c = groundUV(positionWorld);
-  m.colorNode = paint(dec(texture(T.albedo, c), S('albedo')).mul(lit('ground', c)));
+  KIT.groundH = groundH; KIT.heightTex = heightTex;
+  const soil = dec(texture(T.albedo, c), S('albedo')).mul(lit('ground', c)); m.colorNode = paint(H.ground ? H.ground(KIT, soil) : soil);
   const lawn = new THREE.Mesh(g, m); lawn.renderOrder = LITE ? 4.4 : 0; scene.add(lawn);   // headset: drawn after what hides it
-  // dome around the near zone: the panorama starts at 42 % of its full height
-  const A = LITE ? 72 : 128, H = LITE ? 24 : 48, R = RN - .4, e0 = (.42 - .5) * Math.PI, pos = [], u = [], ix = [];
-  for (let j = 0; j <= H; j++) for (let i = 0; i <= A; i++) {
-    const e = e0 + (Math.PI / 2 - e0) * j / H, a = (i / A - .5) * Math.PI * 2;
-    pos.push(CX + R * Math.cos(e) * Math.sin(a), 2.6 + R * Math.sin(e), -CY - R * Math.cos(e) * Math.cos(a)); u.push(i / A, j / H);
-    if (i < A && j < H) { const k = j * (A + 1) + i; ix.push(k, k + 1, k + A + 1, k + 1, k + A + 2, k + A + 1); }
+  // dome around the near zone: the panorama starts at a given share of its full height
+  const A = LITE ? 72 : 128, NV = LITE ? 24 : 48, R = RN - .4, e0 = (H.horizon - .5) * Math.PI, pos = [], u = [], ix = [];
+  for (let j = 0; j <= NV; j++) for (let i = 0; i <= A; i++) {
+    const e = e0 + (Math.PI / 2 - e0) * j / NV, a = (i / A - .5) * Math.PI * 2;
+    pos.push(CX + R * Math.cos(e) * Math.sin(a), 2.6 + R * Math.sin(e), -CY - R * Math.cos(e) * Math.cos(a)); u.push(i / A, j / NV);
+    if (i < A && j < NV) { const k = j * (A + 1) + i; ix.push(k, k + 1, k + A + 1, k + 1, k + A + 2, k + A + 1); }
   }
   const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); s.setIndex(ix);
   const sm = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); sm.colorNode = paint(lit('pano', uv()));
@@ -239,7 +215,8 @@ function leafGeometry(v) {
 // headset: simpler outlines
 const MAPLE6 = [[0, .02, 0], [.50, .20, -.05], [.38, .64, -.03], [0, 1, -.09], [-.38, .64, -.03], [-.50, .20, -.05]], OVAL4 = [[0, 0, 0], [.27, .45, -.05], [0, 1, -.10], [-.27, .45, -.05]];
 const mapleLite = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(MAPLE6.flat(), 3)); g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5]); return g; };
-const foliage = [], cells = [];
+const isOval = (k) => (man.oval ?? ['oval']).includes(k);
+const foliage = [], cells = [], lawns = [];
 const cellGrow = uniform(1).onObjectUpdate(({ object }) => object.userData.grow);
 function leafMaterial(k, grow) {
   const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
@@ -299,8 +276,8 @@ function leaves(g, b, m) {
 const bound = (o, [x, y, z, r]) => { o.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r); o.frustumCulled = true; };
 const SOUP = LITE ? [soupMaterial(true), soupMaterial(false)] : null;
 for (const [k, b] of Object.entries(man.leaf)) {
-  if (!LITE) { const grow = uniform(1), o = leaves(leafGeometry(k === 'oval' ? OVAL : MAPLE), b, leafMaterial(k, grow)); foliage.push({ g: o.geometry, n: b.n, grow, k }); continue; }
-  const maple = k !== 'oval', shape = maple ? MAPLE6 : OVAL4, most = Math.ceil(Math.max(...b.map((c) => c.n)) * KEEP);
+  if (!LITE) { const grow = uniform(1), o = leaves(leafGeometry(isOval(k) ? OVAL : MAPLE), b, leafMaterial(k, grow)); foliage.push({ g: o.geometry, n: b.n, grow, k }); continue; }
+  const maple = !isOval(k), shape = maple ? MAPLE6 : OVAL4, most = Math.ceil(Math.max(...b.map((c) => c.n)) * KEEP);
   const full = maple ? soupIndex(6, [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5], most) : soupIndex(4, [0, 1, 2, 0, 2, 3], most), kite = maple ? soupIndex(6, [0, 1, 3, 0, 3, 5], most) : full, one = soupIndex(maple ? 6 : 4, maple ? [0, 2, 4] : [0, 1, 2], most);
   for (const c of b) {
     const g = leafSoup(c, shape); g.setIndex(full);
@@ -332,8 +309,7 @@ let leafK = 1, lawnK = 1, thinned = [1e9, 0, 0, 0];
 function thin(x, y, z) {
   if (Math.hypot(x - thinned[0], z - thinned[2]) < 1.2 && Math.abs(y - thinned[1]) < .8 && thinned[3] === leafK + lawnK) return;   // never while only the head moves
   thinned = [x, y, z, leafK + lawnK];
-  const up = y > (FL + 3) * F ? .3 : 1;               // on the main floor the grass at the visitor's feet is hidden
-  lawns.forEach((f, i) => { f.g.instanceCount = Math.round(f.n * lawnK * (i === 1 ? 1 : up)); });
+  lawns.forEach((f, i) => { f.g.instanceCount = Math.round(f.n * lawnK * (H.lawnShare?.(i, y / F) ?? 1)); });
   for (const e of cells) {
     const d = Math.max(0, Math.hypot(e.c[0] - x, e.c[1] - y, e.c[2] - z) - e.c[3] * .6);
     e.o.renderOrder = 1 + Math.min(3, d / 40);
@@ -347,54 +323,9 @@ function thin(x, y, z) {
   }
 }
 
-// ------------------------------------------------------------------ grass: blades wrapped around the camera, coloured by the lawn below them
-const lawns = [];
-function grass(count, size, width, height, simple) {
-  const g = new THREE.InstancedBufferGeometry();
-  if (simple) { g.setAttribute('position', new THREE.Float32BufferAttribute([-1.1, 0, 0, 1.1, 0, 0, 0, 1, .8], 3)); g.setIndex([0, 1, 2]); }
-  else { g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -.75, .6, .3, .75, .6, .3, 0, 1, 1], 3)); g.setIndex([0, 1, 3, 0, 3, 2, 2, 3, 4]); }
-  g.instanceCount = count;
-  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
-  const i = instanceIndex, r = (k) => hash(i.add(k * 1000003));
-  const base = vec2(r(1), r(2)).mul(size), e = uEye.xz, q = mod(base.sub(e), vec2(size)).add(e).sub(size / 2);
-  const c = groundUV(vec3(q.x, 0, q.y)), alb = dec(texture(T.albedo, c).level(1.5), S('albedo'));
-  const green = smoothstep(.98, 1.18, alb.g.div(alb.r.add(.001))), d = q.sub(e).length();
-  const fade = float(1).sub(smoothstep(size * .36, size * .5, d)).mul(step(.02, c.x)).mul(step(c.x, .98)).mul(step(.02, c.y)).mul(step(c.y, .98));
-  const h = r(3).mul(.8).add(.45).mul(height).mul(green).mul(fade), a = r(4).mul(6.283), lean = r(5).mul(.65).add(.1).mul(h).add(sin(time.mul(1.7).add(q.x.mul(1.3)).add(q.y)).mul(.08).mul(h).mul(uWind));
-  const s = vec2(cos(a), sin(a)), f = vec2(sin(a).negate(), cos(a)), v = positionGeometry, wd = step(.004, h).mul(width);
-  m.positionNode = vec3(q.x.add(s.x.mul(v.x).mul(wd)).add(f.x.mul(v.z).mul(lean)), texture(heightTex, c).level(0).r.add(v.y.mul(h)).sub(.004), q.y.add(s.y.mul(v.x).mul(wd)).add(f.y.mul(v.z).mul(lean)));
-  const tint = mix(vec3(.42, .5, .36), vec3(1.75, 1.65, 1.35), v.y).mul(r(6).mul(.5).add(.75));
-  m.colorNode = paintV(mix(alb, vec3(.12, .165, .03), .45).mul(tint).mul(litLod('ground', c, 0)));
-  const o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o); lawns.push({ o, g, n: count });
-}
-if (LITE) { grass(17000, 6.5, .0052, .105); grass(30000, 21, .0145, .105, true); } else { grass(110000, 10, .0030, .105); grass(170000, 32, .0085, .10); }
-{                                                  // crisp fallen leaves near the visitor, where the lawn picture shows leaves
-  const n = LITE ? 7000 : 26000, size = LITE ? 11 : 15, g = LITE ? mapleLite() : leafGeometry(MAPLE); g.instanceCount = n;
-  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }), r = (k) => hash(instanceIndex.add(k * 1000003 + 77));
-  const e = uEye.xz, q = mod(vec2(r(1), r(2)).mul(size).sub(e), vec2(size)).add(e).sub(size / 2), c = groundUV(vec3(q.x, 0, q.y));
-  const alb = dec(texture(T.albedo, c).level(1), S('albedo')), dry = float(1).sub(smoothstep(.92, 1.08, alb.g.div(alb.r.add(.001))));
-  const inX = step(.02, c.x).mul(step(c.x, .98)).mul(step(.02, c.y)).mul(step(c.y, .98)), fx = q.x.div(F), fy = q.y.negate().div(F);
-  const box = (a, b, y0, y1) => step(a, fx).mul(step(fx, b)).mul(step(y0, fy)).mul(step(fy, y1));
-  const under = max(box(0, L, 0, W), box(TX0, TX1, TY0, TY1));
-  const s = dry.mul(inX).mul(float(1).sub(under)).mul(float(1).sub(smoothstep(size * .38, size * .5, q.sub(e).length()))).mul(r(3).mul(.05).add(.055));
-  const a = r(4).mul(6.283), lx = positionGeometry.x, ly = positionGeometry.y.sub(.45), curl = lx.mul(lx).mul(r(5).mul(1.1).sub(.2)).add(ly.mul(ly).mul(r(6).mul(.8)));
-  m.positionNode = vec3(q.x.add(lx.mul(cos(a)).sub(ly.mul(sin(a))).mul(s)), texture(heightTex, c).level(0).r.add(curl.mul(s)).add(ly.mul(r(7).sub(.5)).mul(.35).mul(s)).add(.022), q.y.add(lx.mul(sin(a)).add(ly.mul(cos(a))).mul(s)));
-  const tone = mix(mix(vec3(.40, .20, .055), vec3(.50, .30, .075), r(8)), vec3(.27, .115, .04), smoothstep(.72, .8, r(9)));
-  m.colorNode = paintV(tone.mul(litLod('ground', c, 0)).mul(positionGeometry.y.mul(.35).add(.72)).mul(curl.mul(.5).add(.9)));
-  const o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o); lawns.push({ o, g, n });
-}
-
-// a few leaves falling from the old maple
-if (!still) {
-  const g = leafGeometry(MAPLE); g.instanceCount = 46;
-  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }), r = (k) => hash(instanceIndex.add(k * 7919)), t = time.mul(r(1).mul(.35).add(.55)).add(r(2).mul(60));
-  const y = mod(t.negate(), 9.5), a = r(3).mul(6.283), d = r(4).mul(9).add(1.5);
-  const c = vec3(float(13.4).add(cos(a).mul(d)), y, max(float(5).add(sin(a).mul(d)), .9)).add(vec3(sin(t.mul(2.1)), 0, cos(t.mul(1.7))).mul(.35));
-  const q = normalize(vec4(sin(t.mul(1.9)), cos(t.mul(1.3)), sin(t.mul(2.3).add(1)), 1));
-  m.positionNode = c.add(rot(q, positionGeometry.mul(.095)));
-  m.colorNode = paintV(mix(vec3(.46, .27, .045), vec3(.42, .15, .025), r(5)).mul(both(vec3(1.0), vec3(.12))));
-  const o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o);
-}
+// ------------------------------------------------------------------ what only this house has around it
+Object.assign(KIT, { lawns, cells, rot, MAPLE, OVAL, leafGeometry, mapleLite, bound });
+H.scenery?.(KIT);
 
 // marker shown where a click sends the visitor
 const ring = new THREE.Mesh(new THREE.RingGeometry(.17, .2, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }));
@@ -414,44 +345,16 @@ if (!LITE) {
 const eye = 5.4 * F;
 const me = { x: 0, z: 0, h: 0, yaw: 0, pitch: 0, y: 0 }, vel = { x: 0, z: 0 }, keys = new Set(), stick = { x: 0, y: 0 };
 let goal = null, fov = 44;
-const within = (x, y, a, b, c, d) => x > a && x < b && y > c && y < d;
-function surface(x, y) {                           // height in feet of what can be walked on at (x, y) feet
-  if (within(x, y, SX0, SX1, -7.18, 0)) return y > -2.53 ? FL : LT + (FL - LT) * Math.max(0, (y + 7.18) / 4.65);
-  if (within(x, y, 0, L, -.002, W)) return FL;
-  if (within(x, y, TX0, TX1, TY0, -.001)) return LT;
-  if (within(x, y, SX0, SX1, TY0 - 4.72, TY0 + .01)) return .72 + (LT - .72) * Math.min(1, (y - TY0 + 4.72) / 4.3);
-  return groundH(x, y);
-}
-const WALLS = [[GX - .1, GX + .1, 0, 10.4], [GX - .1, GX + .1, 17.3, W], [21.6, 22.1, 10.2, 10.6], [18.6, 22, 9.95, 10.5], [18.6, 22, 17.2, 17.9], [L - .3, L, 0, W], [GX, L, 0, .4], [GX, L, W - .4, W],
-  [40.04, 64.67, 13.2, 24.2], [40.04, 40.4, 12.05, 24.6], [64.3, 64.67, 12.05, 24.6], [67.8, 70.1, 2.3, 14.4], [65.2, 72, 19.3, 24], [44.3, 50.9, 8.3, 11.5], [54.3, 57.7, 5.5, 8.9], [59.9, 62.6, 3.9, 10.2],
-  [54.3, 56.9, 1.7, 4.6], [28.1, 34.9, 18.3, 23.6], [29.3, 32.3, 1.1, 7.7], [32.3, 34.3, 3.4, 5.4], [0, .15, 0, W], ...[5.635, 27.64, 49.66, 71.67].flatMap((x) => [[x - .35, x + .35, -.7, 0], [x - .35, x + .35, W, W + .7]])];
-const TRUNKS = [[44, -16.5, 2.1], [-34, 22, 1.4], [-30, -14, .6], [122, 34, 1.4], [102, -12, 1.4], [86, 6, .6], [47, 60, .6], [14, 74, 1.4], [47, 82, 1.4]];
-function free(x, y, h) {
-  const s = surface(x, y);
-  if (Math.abs(s - h) > .95) return false;
-  if (Math.hypot(x * F - CX, y * F - CY) > 33) return false;
-  if (s > 4) for (const [a, b, c, d] of WALLS) if (within(x, y, a - .75, b + .75, c - .75, d + .75)) return false;
-  return !TRUNKS.some(([a, b, r]) => Math.hypot(x - a, y - b) < r + .8);
-}
+const { surface, free, pick: hit, blocked } = H.walk(KIT), VIEWS = H.views;
 function pick(cx, cy) {                            // first walkable surface under the pointer
   const r = $('view').getBoundingClientRect(), rc = new THREE.Raycaster();
   rc.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), camera);
-  const o = rc.ray.origin, d = rc.ray.direction;
-  if (d.y > -.01) return null;
-  for (let t = .4; t < 45; t += .06) {
-    const x = (o.x + d.x * t) / F, y = -(o.z + d.z * t) / F;
-    if ((o.y + d.y * t) / F <= surface(x, y)) return { x: x * F, z: -y * F, y: surface(x, y) * F };
-  }
-  return null;
+  return hit(rc.ray.origin, rc.ray.direction);
 }
-const VIEWS = [
-  ['South-west', [-44, -58], [22, 6], .06], ['River side', [30, -78], [31, 0], .09], ['Terrace', [-15.5, -18.5], [24, 5.5], .02], ['Porch', [4.5, 21], [40, 11], 0], ['Living room', [38.2, 4.2], [64, 9.6], -.07],
-  ['Fireplace', [59.5, 2.4], [49, 14], -.12], ['Kitchen', [38.6, 26.2], [58, 21.5], -.08], ['Bedroom', [75.3, 26.2], [66, 9], -.1], ['Back', [100, 62], [42, 14], .07],
-];
 function go(i, now) {
-  const [, [x, y], [ax, ay], p] = VIEWS[i];
+  const [, [x, y], [ax, ay], p, z] = VIEWS[i];
   const put = () => {
-    Object.assign(me, { x: x * F, z: -y * F, h: surface(x, y), yaw: Math.atan2(-(ax - x), ay - y), pitch: p }); me.y = me.h * F; goal = null; ring.visible = false; adapt(1);
+    const h = surface(x, y, z); Object.assign(me, { x: x * F, z: -y * F, h: Number.isNaN(h) ? z : h, yaw: Math.atan2(-(ax - x), ay - y), pitch: p }); me.y = me.h * F; goal = null; ring.visible = false; adapt(1);
     [...$('views').children].forEach((b, k) => b.setAttribute('aria-pressed', k === i));
   };
   if (now || still) return put();
@@ -484,8 +387,7 @@ let dusk = 0; $('dusk').addEventListener('input', () => { dusk = $('dusk').value
 
 let stuck = 0, ad = 1;
 function adapt(k) {                                // the eye opens in the house by day, closes in the lit house at dusk
-  const x = me.x / F, y = -me.z / F, inn = within(x, y, GX, L, 0, W) && me.h > 4 ? 1 : 0, porch = !inn && within(x, y, 0, GX, 0, W) ? .35 : 0;
-  const t = 1 + Math.max(inn, porch) * ((1 - dusk) * .8 + dusk * -.42);
+  const t = H.eye(me.x / F, -me.z / F, me.h, dusk);
   ad += (t - ad) * k; uAdapt.value = ad;
 }
 function walk(dt) {
@@ -499,7 +401,7 @@ function walk(dt) {
   }
   const tx = l ? wx / l * sp : 0, tz = l ? wz / l * sp : 0, a = 1 - Math.exp(-dt * 9);
   vel.x += (tx - vel.x) * a; vel.z += (tz - vel.z) * a;
-  const ox = me.x, oz = me.z, st = (nx, nz) => { if (free(nx / F, -nz / F, me.h)) { me.x = nx; me.z = nz; me.h = surface(nx / F, -nz / F); return true; } return false; };
+  const ox = me.x, oz = me.z, st = (nx, nz) => { if (free(nx / F, -nz / F, me.h)) { me.x = nx; me.z = nz; me.h = surface(nx / F, -nz / F, me.h); return true; } return false; };
   const n = Math.max(1, Math.ceil(Math.hypot(vel.x, vel.z) * dt / .06));
   for (let i = 0; i < n; i++) { const dx = vel.x * dt / n, dz = vel.z * dt / n; if (!st(me.x + dx, me.z + dz)) { st(me.x + dx, me.z); st(me.x, me.z + dz); } }
   if (goal) stuck = Math.hypot(me.x - ox, me.z - oz) < .25 * sp * dt ? stuck + dt : 0;
@@ -530,7 +432,7 @@ const ro = new ResizeObserver(resize); ro.observe(cv.parentElement);
 const light = (dt) => { adapt(1 - Math.exp(-dt * 2.5)); const d = dusk - uDusk.value; uDusk.value = Math.abs(d) < .002 ? dusk : uDusk.value + d * (still ? 1 : 1 - Math.exp(-dt * 6)); };
 const setDusk = (v) => { dusk = v; $('dusk').value = v * 100; };
 let vr = null;
-if (VR) vr = (await import('./vr.js')).setup({ renderer, scene, camera, me, stick, walk, light, thin, density, go, free, surface, VIEWS, F, uEye, setDusk, getDusk: () => dusk });
+if (VR) vr = (await import('./vr.js')).setup({ renderer, scene, camera, me, stick, walk, light, thin, density, go, free, surface, blocked, title: H.title, VIEWS, F, uEye, setDusk, getDusk: () => dusk });
 if (xrOK && !PHONE) {
   $('vr').hidden = false;
   $('vr').addEventListener('click', () => { if (vr) vr.enter(); else { query.set('vr', ''); location.search = query; } });
@@ -577,3 +479,4 @@ const start = (s) => {
 };
 const hot = window.claude?.hot; hot?.snapshot(() => ({ me: { ...me }, dusk }));
 if (hot?.ready) hot.ready(start); else start(hot?.data);
+}

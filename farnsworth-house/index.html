@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Farnsworth House walk</title>
+<meta name="description" content="A real-time 3D walk through the Edith Farnsworth House by Mies van der Rohe (Plano, Illinois, 1951), among autumn trees. Walk on the terraces and inside the glass house, jump between viewpoints, and slide from day to dusk. Built from the HABS measured drawings, with light baked in Blender Cycles and drawn with three.js on WebGPU. An architecture walkthrough, virtual tour or archviz demo.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--stone:light-dark(#ece5d8,#24221e);--ink:light-dark(#1d1b17,#f0eadf);--soft:light-dark(#6a6253,#b3a994);--line:light-dark(#cfc5b2,#454037);--leaf:light-dark(#b4480f,#f08a3c);--on:light-dark(#fff,#1d1b17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--stone);color:var(--ink);font:400 16px/1.45 Jost,Futura,"Century Gothic",sans-serif;overflow:hidden}
+main{position:relative;flex:1;min-height:0;background:#8d8876}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas:active{cursor:grabbing}
+canvas:focus-visible{box-shadow:inset 0 0 0 3px var(--leaf)}
+#veil{position:absolute;inset:0;background:var(--stone);opacity:0;pointer-events:none;transition:opacity .22s}
+#load{position:absolute;inset:0;background:var(--stone);display:grid;place-content:center;gap:14px;padding:24px;text-align:center;transition:opacity .7s}
+#load[hidden]{display:none}
+h1{font-weight:400;font-size:clamp(32px,6vw,52px);line-height:1.05;margin:0}
+#load p{margin:0;color:var(--soft);max-width:34em}
+progress{appearance:none;width:min(420px,80vw);height:4px;border:0;justify-self:center;background:var(--line)}
+progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--leaf)}progress::-moz-progress-bar{background:var(--leaf)}
+footer{display:flex;align-items:center;gap:8px 18px;padding:10px 18px;border-top:1px solid var(--line)}
+footer h2{font-weight:500;font-size:18px;line-height:1.15;margin:0;flex:none}
+footer h2 small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+#views{display:flex;gap:1px;overflow-x:auto;flex:1;scrollbar-width:none}
+button{font:inherit;color:inherit;background:none;border:0;border-radius:4px;min-height:44px;padding:0 9px;white-space:nowrap;cursor:pointer;flex:none}
+button:hover{background:var(--line)}
+button[aria-pressed=true]{background:var(--ink);color:var(--stone)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--leaf);outline-offset:1px}
+label{display:flex;align-items:center;gap:10px;flex:none;min-height:44px}
+input[type=range]{accent-color:var(--leaf);width:clamp(84px,9vw,150px);height:44px;margin:0}
+#info{position:absolute;right:16px;bottom:16px;width:min(400px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;background:var(--stone);padding:18px 20px;border-radius:4px}
+#info[hidden]{display:none}
+#info h3{font-weight:500;font-size:19px;margin:0 0 8px}#info p{margin:0 0 10px}#info a{color:var(--leaf)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:0 0 12px}dt{color:var(--soft)}dd{margin:0}
+#hint{position:absolute;left:50%;bottom:16px;translate:-50% 0;background:var(--stone);padding:8px 16px;border-radius:4px;max-width:calc(100% - 32px);text-align:center;transition:opacity .5s;pointer-events:none}
+@media(max-width:1230px){footer{flex-wrap:wrap;padding:8px 12px;gap:0 14px}#views{order:3;flex-basis:100%}footer h2{flex:1}footer h2 small{display:none}}
+@media(max-width:560px){footer{flex-wrap:wrap;gap:0 8px}footer h2{white-space:nowrap;font-size:17px}label{gap:6px}input[type=range]{width:clamp(40px,calc(52vw - 146px),110px)}button{padding:0 8px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.tsl.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"}}</script>
+</head>
+<body>
+<main>
+<canvas id="view" tabindex="0" aria-label="3D view of the house. Drag to look around, use the arrow keys or W A S D to walk, click the ground to go there."></canvas>
+<div id="hint" hidden>Drag to look. <span id="how">Click the ground to walk there, or use W A S D.</span></div>
+<aside id="info" hidden>
+<h3>Edith Farnsworth House</h3>
+<p>Ludwig Mies van der Rohe, Plano, Illinois. Completed in 1951 beside the Fox River and raised on eight steel columns above its floods.</p>
+<dl><dt>House</dt><dd>77 ft 4 in by 28 ft 8 in</dd><dt>Column bays</dt><dd>22 ft</dd><dt>Main floor</dt><dd>5 ft 3 in above the ground</dd><dt>Ceiling</dt><dd>9 ft 5 in</dd><dt>Floor slabs</dt><dd>Travertine, 2 ft by 2 ft 9 in</dd></dl>
+<p>The building follows the measured drawings of the <a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/Category:Farnsworth_House">Historic American Buildings Survey</a> (HABS IL-1105, 2009). Furniture layout, trees and colours were set by eye from photographs.</p>
+<p>Daylight and dusk were computed in Blender Cycles and stored in textures, for the house and for each leaf of the nearby trees.</p>
+</aside>
+<div id="veil"></div>
+<div id="load"><h1>Farnsworth House</h1><p id="msg">Loading the house, the trees and their light</p><progress id="bar" max="1" value="0" aria-label="Loading"></progress></div>
+</main>
+<footer>
+<h2>Farnsworth House<small>Mies van der Rohe, 1951</small></h2>
+<nav id="views" aria-label="Viewpoints"></nav>
+<label>Day<input id="dusk" type="range" min="0" max="100" value="0" aria-label="Time, from day to dusk">Dusk</label>
+<button id="vr" hidden>Enter VR</button>
+<button id="about" aria-expanded="false" aria-controls="info">About</button>
+</footer>
+<script type="module">
+import { run } from '../shared/viewer.js';
+import * as house from './house.js';
+run(house);
+</script>
+</body>
+</html>
