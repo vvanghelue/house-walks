@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>House walks</title>
+<meta name="description" content="Walk through famous modern houses in the browser, on a phone or in a VR headset: Fallingwater by Frank Lloyd Wright and the Farnsworth House by Mies van der Rohe. Modelled in Blender, light baked with Cycles, drawn with three.js.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--stone:light-dark(#ece5d8,#24221e);--ink:light-dark(#1d1b17,#f0eadf);--soft:light-dark(#6a6253,#b3a994);--leaf:light-dark(#b4480f,#f08a3c)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--stone);color:var(--ink);font:400 18px/1.5 Jost,Futura,"Century Gothic",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:clamp(20px,4vw,56px)}
+header{max-width:36em;margin-bottom:clamp(24px,4vw,48px)}
+h1{font-weight:500;font-size:clamp(34px,5vw,56px);line-height:1.05;margin:0 0 14px}
+header p{margin:0;color:var(--soft)}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:clamp(28px,4vw,48px)}
+li a{display:block;color:inherit;text-decoration:none}
+img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px;background:#56603f}
+h2{font-weight:500;font-size:clamp(24px,3vw,32px);line-height:1.15;margin:16px 0 2px}
+li p{margin:0;color:var(--soft)}
+a:hover h2{color:var(--leaf)}
+a:focus-visible{outline:3px solid var(--leaf);outline-offset:6px;border-radius:4px}
+footer{margin-top:clamp(32px,5vw,64px);color:var(--soft)}footer a{color:var(--leaf)}
+@media(min-width:820px){ul{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>House walks</h1>
+<p>Two modern houses to walk through, from day to dusk. They open in the browser on a computer or a phone, and in VR on a Quest 3.</p>
+</header>
+<ul>
+<li><a href="fallingwater/"><img src="fallingwater/preview.jpg" alt="Concrete terraces of Fallingwater above two waterfalls in the forest" width="1600" height="900"><h2>Fallingwater</h2><p>Frank Lloyd Wright, Mill Run, Pennsylvania, 1937</p></a></li>
+<li><a href="farnsworth-house/"><img src="farnsworth-house/preview.jpg" alt="The white steel and glass Farnsworth House among autumn trees" width="1600" height="900"><h2>Farnsworth House</h2><p>Ludwig Mies van der Rohe, Plano, Illinois, 1951</p></a></li>
+</ul>
+<footer>Modelled and lit in Blender, drawn with three.js. <a href="https://github.com/vvanghelue/house-walks">Source and scripts</a></footer>
+</main>
+</body>
+</html>

@@ -1,5 +1,5 @@
 // The picture curve in plain JavaScript (AgX as in three.js, then a little contrast and saturation): linear light in, display values out.
-// Used to fill the colour cube of the headset view (app.js) and to store ready-made leaf colours (web_pack_vr.mjs).
+// Used to fill the colour cube of the headset view (viewer.js) and to store ready-made leaf colours (web_pack_vr.mjs).
 export const E_DAY = 1.27, E_DUSK = 3.36;          // camera exposure of the two states, outdoors
 const mul = (m, r, g, b) => [m[0] * r + m[3] * g + m[6] * b, m[1] * r + m[4] * g + m[7] * b, m[2] * r + m[5] * g + m[8] * b], c01 = (x) => Math.min(1, Math.max(0, x));
 const TO = [.6274, .0691, .0164, .3293, .9195, .0880, .0433, .0113, .8956], FROM = [1.6605, -.1246, -.0182, -.5876, 1.1329, -.1006, -.0728, -.0083, 1.1187];

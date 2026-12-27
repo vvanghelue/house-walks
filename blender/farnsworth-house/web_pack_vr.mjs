@@ -1,11 +1,11 @@
 // Lighter geometry for headsets: node web_pack_vr.mjs   (after web_export.py)
-// Reads web/data/scene.json + geometry.json, writes web/data/scene-vr.json + geometry-vr.json:
+// Reads farnsworth-house/data/scene.json + geometry.json, writes scene-vr.json + geometry-vr.json:
 // fewer leaves, simplified branches and leather, everything outdoors cut into 16 m cells that can be culled and thinned.
 import fs from 'node:fs'; import zlib from 'node:zlib'; import { fileURLToPath } from 'node:url'; import path from 'node:path';
 import { MeshoptSimplifier as MS } from 'meshoptimizer';
-import { grade, E_DAY, E_DUSK } from './web/grade.js';
+import { grade, E_DAY, E_DUSK } from '../../shared/grade.js';
 await MS.ready;
-const D = path.join(path.dirname(fileURLToPath(import.meta.url)), 'web/data/');
+const D = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../farnsworth-house/data/');
 const man = JSON.parse(fs.readFileSync(D + 'scene.json'));
 const z = zlib.gunzipSync(Buffer.from(JSON.parse(fs.readFileSync(D + 'geometry.json')), 'base64'));
 const bin = z.buffer.slice(z.byteOffset, z.byteOffset + z.length);

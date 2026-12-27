@@ -5,3 +5,4 @@ blender/*/bake/
 blender/*/renders/
 blender/*/parts/
 node_modules
+.cmp/
