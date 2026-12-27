@@ -18,8 +18,10 @@ def ground_h(x, y):
     up = sm(WX + .5, WX - .3, x) * sm(WY - .5, WY + .3, y); gard = -5.0 + 2.6 * up; gard = gard + sm(100, 300, x) * -5
     k = sm(3, -5, x) * sm(24, 34, y) + sm(24, 34, y) * 0; h = gard * (1 - k) + west * k
     q = sm(26, 8, y); h = h * (1 - q) + south * q; r = sm(1.5, -2.5, x) * q; h = h * (1 - r) + west * r
+    c = sm(-.1, -1.2, x) * sm(38, 31, y); h = h * (1 - c) + west * c                                          # the front lawn is level up to the wall of the entry court
+    c = sm(0, .3, x) * sm(8.6, 8.2, x) * sm(12, 12.8, y) * sm(34, 33, y); h = h * (1 - c) + np.interp(y, [12.7, 20.5, 33], [1.7, -.45, -.45]) * c   # and the court is filled beside its steps
     # below the house, and the sunken entry court
-    lo = np.where((x > 22) & (x < 95) & (y > .2) & (y < 31), -6.2, 99.); lo = np.minimum(lo, np.where((x > .2) & (x < 32.6) & (y > 32) & (y < 80), -3.4, 99.)); lo = np.minimum(lo, np.where((x > 6) & (x < 22.5) & (y > .2) & (y < 33), -1.4, 99.)); lo = np.minimum(lo, np.where((x > -.55) & (x < 6.1) & (y > 12.6) & (y < 33), -.9, 99.))
+    lo = np.where((x > 22) & (x < 95) & (y > .2) & (y < 31), -6.2, 99.); lo = np.minimum(lo, np.where((x > .2) & (x < 32.6) & (y > 32) & (y < 80), -3.4, 99.)); lo = np.minimum(lo, np.where((x > np.where(y > 12, 8.4, 6)) & (x < 22.5) & (y > .2) & (y < 33), -1.4, 99.)); lo = np.minimum(lo, np.where((x > -.55) & (x < 6.1) & (y > 12.6) & (y < 33), -.9, 99.))
     h = np.minimum(h, lo)
     bed = np.interp(s, [0, 420, 560, 700, 1000], [-6, -9.4, -11.2, -13.5, -22]); a = np.abs(sd)
     house = bed + .25 * vn(x * .3, y * .3) + np.maximum(a - 4.5, 0) * .46; h = np.where(sd > 0, h - np.maximum(h - house, 0), 0) + 0 * h

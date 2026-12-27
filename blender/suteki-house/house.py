@@ -87,7 +87,7 @@ def walls(M):
     solid('Black wall', wall('y', 28.4, 30.2, 21.6, 33.1, -.3, (lambda x: float(np.interp(x, [21.6, 31.4, 33.1], [15.4, E + .02, E + .02])), (31.4,)), ops=[(27.0, 31.6, 1.0, 3.4)]), M['black'], c)
     # carved cedar around the pivot door
     solid('Entry wall', wall('x', 8.95, 9.35, 23, 32.6, -.1, E, ops=[(24.0, 25.4, .1, 9.2), (25.4, 30.4, 0, 9.2), (31.2, 32.4, .1, E - .2)]), M['carved'], c)
-    d = box('Pivot door', 0, 4.9, -.14, .14, .06, 9.15, M['carved'], c, .004); d.location = (9.15 * F, 26.6 * F, 4.6 * F); d.rotation_euler = (0, 0, math.radians(118)); me = d.data
+    d = box('Pivot door', 0, 4.9, -.14, .14, .06, 9.15, M['carved'], c, .004); d.location = (9.15 * F, 26.6 * F, 4.6 * F); d.rotation_euler = (0, 0, math.radians(165)); me = d.data
     for v in me.vertices: v.co.x += 1.25 * F
     b = box('Door handle', 0, .1, .2, .34, 1.2, 8.2, M['frame'], c, .003); b.location = (9.15 * F, 26.6 * F, 4.6 * F); b.rotation_euler = d.rotation_euler
     for v in b.data.vertices: v.co.x += 3.3 * F; v.co.y += .24 * F
@@ -129,12 +129,12 @@ def floors(M):
     plate('Floor living', [(.4, 16.6, 51, 79.8), (16.4, 32.4, 51, 74.1), (9.2, 21.6, 23, 51.2), (21.4, 41.3, 23.0, 28.5), (21.6, 26.5, 15.9, 23.1)], [(16.0, 16.4, 41.5, 51.2)], 0, 0, o, c)
     plate('Floor master', [(54.8, 59.7, 23, 28.5), (59.6, 88.3, 23, 32), (66.9, 88.2, 15.6, 23.1), (69, 81.6, .4, 15.7)], [], MF, MF, o, c)
     plate('Floor bath', [(81.8, 94.4, .4, 15.8), (88.3, 94.4, 15.6, 23.8)], [(89.1, 93.9, 17.0, 23.2)], MF, MF, M['tile'], c)
-    plate('Floor guest', [(6.1, 21.4, .3, 12.3)], [], GF, GF, o, c); plate('Floor guest lobby', [(16.3, 21.4, 12.3, 22.7)], [], 0, 0, o, c)
+    plate('Floor guest', [(6.1, 21.4, .3, 12.3)], [], GF, GF, o, c); plate('Floor guest lobby', [(16.3, 21.6, 12.3, 23.0)], [], 0, 0, o, c)
     plate('Floor upper', [(26.6, 71, 5.8, 23.0), (34.2, 74.9, .4, 16), (59.7, 70.9, 22.9, 31.9), (74.6, 94.4, .4, 15.7), (88.4, 94.4, 15.6, 23.8)], [], UF, UF, o, c)
     plate('Landing floor', [(21.6, 26.5, .4, 5.8)], [], 5.5, 5.5, o, c); plate('Landing floor 2', [(26.5, 34.1, .4, 5.8)], [], 6.0, 6.0, o, c)
     # veranda: the engawa along the garden side
     plate('Deck living', [(32.7, 40, 28.6, 80.4), (16.75, 40, 74.35, 80.4), (21.75, 33, 30.2, 51.0), (33, 41.3, 28.6, 35.4)], [], -.13, 0, d, c)
-    plate('Deck master', [(54.8, 59.5, 28.6, 35.4), (54.8, 96.2, 32.15, 35.4), (88.5, 96.2, 24.2, 32.4)], [], MF - .13, MF, d, c)
+    plate('Deck master', [(54.8, 59.5, 28.6, 35.4), (54.8, 96.2, 32.0, 35.4), (88.5, 96.2, 23.8, 32.4)], [], MF - .13, MF, d, c)
     plate('Porch', [(-.4, 8.95, 20.5, 32.5)], [], -.5, 0, M['concrete'], c, .01); plate('Path', [(-24, 5.2, 7.0, 12.7)], [], 2.1, 2.5, M['concrete'], c, .01)
 
 

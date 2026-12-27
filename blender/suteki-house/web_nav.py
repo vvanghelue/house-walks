@@ -43,8 +43,7 @@ for i in range(N):
             if -1.2 < x / F < .1 and 12 < y / F < 34 and z1 / F > 1.9 and k == 0: continue                      # the top of the entry court wall is not a path
             if room < HEAD or k == 1 or nrm.z < (.72 if k > 1 else .9): continue
             free = True
-            door = 6 < x / F < 10.5 and 25 < y / F < 31.5                                   # the pivot door stands ajar: squeeze past it
-            for h, r in ((.45, .12 if door else .20), (1.25, .12 if door else .24)):
+            for h, r in ((.45, .20), (1.25, .24)):
                 p = Vector((x, y, z1 + h))
                 if any(cast(p, d, r)[0] is not None for d in DIR): free = False; break
             if free: H[i, j, c] = z1; c += 1
