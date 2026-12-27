@@ -348,8 +348,12 @@ if (!LITE) {
 // ------------------------------------------------------------------ walking
 const eye = 5.4 * F;
 const me = { x: 0, z: 0, h: 0, yaw: 0, pitch: 0, y: 0 }, vel = { x: 0, z: 0 }, keys = new Set(), stick = { x: 0, y: 0 };
-let goal = null, fov = 44;
-const { surface, free, pick: hit, blocked } = H.walk(KIT), VIEWS = H.views;
+let goal = null, way = [], fov = 44;
+const { surface, free, pick: hit, blocked, route } = H.walk(KIT), VIEWS = H.views;
+function head(g) {                                 // walk to g, around what stands in between
+  way = route ? route({ x: me.x, z: me.z, h: me.h }, { x: g.x, z: g.z, h: g.y / F }) : [g]; goal = way[way.length - 1]; stuck = 0;
+  ring.position.set(goal.x, (goal.h === undefined ? g.y : goal.h * F) + .02, goal.z); ring.visible = true;
+}
 function pick(cx, cy) {                            // first walkable surface under the pointer
   const r = $('view').getBoundingClientRect(), rc = new THREE.Raycaster();
   rc.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), camera);
@@ -378,7 +382,7 @@ cv.addEventListener('pointermove', (e) => {
   const k = camera.fov * Math.PI / 180 / cv.clientHeight; me.yaw += dx * k; me.pitch = Math.min(1.3, Math.max(-1.3, me.pitch + dy * k));
 });
 const up = (e) => {
-  if (ptr.delete(e.pointerId) && e.type === 'pointerup' && drag < 6) { const g = pick(e.clientX, e.clientY); if (g) { goal = g; stuck = 0; ring.position.set(g.x, g.y + .02, g.z); ring.visible = true; moved(); } }
+  if (ptr.delete(e.pointerId) && e.type === 'pointerup' && drag < 6) { const g = pick(e.clientX, e.clientY); if (g) { head(g); moved(); } }
 };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', (e) => { e.preventDefault(); fov = Math.min(70, Math.max(22, fov * Math.exp(e.deltaY * .0008))); }, { passive: false });
@@ -400,8 +404,10 @@ function walk(dt) {
   me.yaw += turn * dt * 1.5;
   let wx = -Math.sin(me.yaw) * sy + Math.cos(me.yaw) * sx, wz = -Math.cos(me.yaw) * sy - Math.sin(me.yaw) * sx, l = Math.hypot(wx, wz), sp = 1.9 * (keys.size ? 1 : Math.min(1, l));
   if (goal) {
-    wx = goal.x - me.x; wz = goal.z - me.z; l = Math.hypot(wx, wz); sp = Math.min(3.2, .5 + l * 1.6);
-    if (l < .06 || stuck > .5) { goal = null; ring.visible = false; l = 0; }
+    while (way.length > 1 && Math.hypot(way[0].x - me.x, way[0].z - me.z) < .1) way.shift();
+    let far = 0; for (let i = 1; i < way.length; i++) far += Math.hypot(way[i].x - way[i - 1].x, way[i].z - way[i - 1].z);
+    wx = way[0].x - me.x; wz = way[0].z - me.z; l = Math.hypot(wx, wz); sp = Math.min(way.length > 1 ? .9 + l * 3 : 9, 3.2, .5 + (l + far) * 1.6);      // slower before a turn
+    if ((l < .06 && way.length < 2) || stuck > .5) { goal = null; ring.visible = false; l = 0; }
   }
   const tx = l ? wx / l * sp : 0, tz = l ? wz / l * sp : 0, a = 1 - Math.exp(-dt * 9);
   vel.x += (tx - vel.x) * a; vel.z += (tz - vel.z) * a;
@@ -470,7 +476,7 @@ function govern(ms, now) {                         // the median ignores the hit
   else if (m < 17.5 && q > 0 && now > upAt) { if (++calm > 5) { calm = 0; settle = 400; quality(q - 1); } }
   else calm = 0;
 }
-window.tour = { vr, cells, lawns, me, go, step: step_, camera, renderer, quality, set dusk(v) { dusk = v; uDusk.value = v; $('dusk').value = v * 100; adapt(1); }, get q() { return q; }, pin: false, free, surface, scene, setGoal(x, y) { goal = { x: x * F, z: -y * F, y: 0 }; stuck = 0; } };
+window.tour = { vr, cells, lawns, me, go, step: step_, camera, renderer, quality, set dusk(v) { dusk = v; uDusk.value = v; $('dusk').value = v * 100; adapt(1); }, get q() { return q; }, pin: false, free, surface, scene, setGoal(x, y, z = 0) { head({ x: x * F, z: -y * F, y: z * F }); }, get way() { return goal ? way : null; }, pick };
 const start = (s) => {
   quality(q); go(0, true);
   if (s?.me) { Object.assign(me, s.me); dusk = s.dusk; uDusk.value = dusk; $('dusk').value = dusk * 100; adapt(1); }

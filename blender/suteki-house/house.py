@@ -150,10 +150,11 @@ def slabs(M):
     # stairs
     s = coll('Stairs'); o = M['oakY']
     stair('Hall steps', 'x', 41.3, 54.8, 23.05, 28.45, 0, MF, 8, o, s, solid=True); stair('Deck steps', 'x', 41.3, 54.8, 28.65, 35.2, 0, MF, 8, M['deckY'], s, .2)
+    boxes('Deck last step', [(53.05, 54.8, 28.65, 35.2, MF - .2, MF)], M['deckY'], s, .006)                       # level with the lower deck, or the visitor cannot get on the steps
     boxes('Deck step ends', [(41.3 + 1.6875 * k - .06, 41.3 + 1.6875 * (k + 1) + .06, 35.2, 35.2 + (.9 if k % 2 else .25), -.5 * (k + 1) - .2, -.5 * (k + 1)) for k in range(7)], M['deckY'], s)
     stair('Main stair', 'y', 15.95, 5.8, 21.75, 26.4, 0, 5.5, 10, o, s, .3, 'thick'); stair('Stair turn', 'x', 25.5, 26.5, .45, 5.8, 5.5, 6.0, 1, o, s, .3, 'thick'); stair('Stair top', 'y', 5.0, 5.8, 26.6, 34.0, 6.0, UF, 1, o, s, .3, 'thick')
     stair('Guest steps', 'y', 15.8, 12.4, 16.4, 21.3, 0, GF, 4, o, s, .3, 'thick'); stair('Entry steps', 'y', 12.7, 20.5, .1, 5.1, 2.5, 0, 5, M['concrete'], s, solid=True)
-    boxes('Garden steps', [(17.2, 21.4, 80.6, 82.6, -1.5, -.75), (96.3, 98.2, 25.5, 30, -5.6, -4.6)], M['wall'], s, .03)
+    boxes('Garden steps', [(17.2, 21.4, 80.6, 82.6, -1.5, -.75), (17.2, 21.4, 82.5, 84.5, -2.6, -1.55), (96.3, 98.2, 25.5, 30, -5.6, -4.6)], M['wall'], s, .03)
     for x, y in ((40.2, 83.6), (-3.7, 83.6), (-3.7, -3.6), (98.4, 35.7), (98.4, -3.6), (41.4, 37)):       # rain chains
         z0 = {40.2: -2, 98.4: -5, 41.4: -2}.get(x, 1.5); boxes(f'Rain chain {x} {y}', [(x - (.09 if k % 2 else .03), x + (.09 if k % 2 else .03), y - (.03 if k % 2 else .09), y + (.03 if k % 2 else .09), z, z + .28) for k, z in enumerate(np.arange(z0, E - .1, .33))], k_(M), s)
 

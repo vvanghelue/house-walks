@@ -10,7 +10,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 out = os.path.abspath(sys.argv[sys.argv.index('--') + 1]); t0 = time.time()
 CX, CY, RN = 14.3, 13.7, 44.0; STEP = .15; N = int(2 * RN / STEP); LAYERS = 4
-HEAD, RISE = 5.7 * F, .95 * F; V, T, o = [], [], 0; kind = []
+HEAD, RISE = 5.7 * F, 1.05 * F; V, T, o = [], [], 0; kind = []
 
 
 def add(v, t, k):
@@ -40,12 +40,28 @@ for i in range(N):
             hit, nrm, idx, _ = cast(Vector((x, y, z)), down)
             if hit is None: break
             k, z1 = kind[idx], hit.z; z = z1 - .02; room = top - z1; top = z1
+            if -1.2 < x / F < .1 and 12 < y / F < 34 and z1 / F > 1.9 and k == 0: continue                      # the top of the entry court wall is not a path
             if room < HEAD or k == 1 or nrm.z < (.72 if k > 1 else .9): continue
             free = True
-            for h, r in ((.45, .20), (1.25, .24)):
+            door = 6 < x / F < 10.5 and 25 < y / F < 31.5                                   # the pivot door stands ajar: squeeze past it
+            for h, r in ((.45, .12 if door else .20), (1.25, .12 if door else .24)):
                 p = Vector((x, y, z1 + h))
                 if any(cast(p, d, r)[0] is not None for d in DIR): free = False; break
             if free: H[i, j, c] = z1; c += 1
+# a joint between two floors must not stop anyone: fill it when both sides are walkable and nothing stands in it
+G = H.copy(); filled = 0
+for i in range(1, N - 1):
+    for j in range(1, N - 1):
+        for (a, b), (c, d) in (((i - 1, j), (i + 1, j)), ((i, j - 1), (i, j + 1))):
+            for p in H[a, b][np.isfinite(H[a, b])]:
+                for q in H[c, d][np.isfinite(H[c, d])]:
+                    z = max(p, q)
+                    if abs(p - q) > RISE or np.nanmin(np.append(np.abs(G[i, j] - p), 9)) < RISE or np.nanmin(np.append(np.abs(G[i, j] - q), 9)) < RISE: continue
+                    top = Vector((ax[i], ay[j], z + HEAD)); hit = cast(top, down, HEAD - .03)
+                    if hit[0] is not None or any(cast(Vector((ax[i], ay[j], z + h)), e, .1)[0] is not None for h in (.45, 1.25) for e in DIR): continue
+                    k = np.flatnonzero(np.isnan(G[i, j]))
+                    if len(k): G[i, j, k[0]] = q if abs(p) < abs(q) else p; filled += 1
+H = G; print('joints filled', filled)
 print(f'cells {np.isfinite(H).sum()} {time.time()-t0:.0f}s', flush=True)
 # connected areas
 lab = np.zeros(H.shape, int); cur = 0; size = {}
@@ -72,4 +88,4 @@ keep = lab == dict((c, l) for c, l in at(20, 76.5, 0))[0.0]; O = np.full((N, N, 
 for c in range(8):
     for i, j in np.argwhere(keep[:, :, c]):
         l = np.argmax(O[i, j] == -32768) if (O[i, j] == -32768).any() else LAYERS - 1; O[i, j, l] = round(H[i, j, c] * 1000)
-np.savez(os.path.join(out, 'nav.npz'), nav=O, step=STEP); print(f'{time.time()-t0:.0f}s')
+np.savez(os.path.join(out, 'nav.npz'), nav=O, step=STEP, rise=RISE / F); print(f'{time.time()-t0:.0f}s')

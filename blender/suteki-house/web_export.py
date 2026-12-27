@@ -76,7 +76,7 @@ for k, b in b_.items():
 v, t = mesh('web_wood'); SW = man['treeScale']['wood']; man['wood'] = {'pos': put(q16(v)), 'nor': put(normals('web_wood')), 'day': put(c4(w_['day'], SW[0])), 'dusk': put(c4(w_['dusk'], SW[1])), 'idx': put(t.astype(np.uint32))}; print('wood', len(t), 'triangles', man['light'], man['treeScale'])
 
 # ---------------------------------------------------------------- where to walk, and what stops the pointer
-Z = np.load(os.path.join(BK, 'nav.npz')); nav = Z['nav']; man['nav'] = {'n': nav.shape[0], 'layers': nav.shape[2], 'step': float(Z['step']), 'z': put(nav)}
+Z = np.load(os.path.join(BK, 'nav.npz')); nav = Z['nav']; man['nav'] = {'n': nav.shape[0], 'layers': nav.shape[2], 'step': float(Z['step']), 'rise': float(Z['rise']), 'z': put(nav)}
 VS = .2; B0, B1 = np.array([-2.0, -2.0, -2.4]), np.array([31.0, 26.6, 6.0]); dim = np.ceil((B1 - B0) / VS).astype(int); solid = np.zeros(dim, bool)
 for n in ('web_A', 'web_B', 'web_C', 'web_S'):
     v, t = mesh(n); T = v[t]; ar = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / 2; m = np.maximum(1, (ar / .004).astype(int)); i = np.repeat(np.arange(len(T)), m)
