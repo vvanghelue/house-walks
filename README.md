@@ -13,7 +13,7 @@ Real-time 3D walks through famous modern houses, in the browser, on a phone and 
 
 - **Computer:** drag to look, click the ground or use W A S D to walk, slide from day to dusk. It uses WebGPU, or WebGL 2 where WebGPU is missing.
 - **Phone:** drag to look, tap the ground to walk.
-- **VR headset (Meta Quest 3):** open the page in the headset browser and press "Enter VR". Hold the trigger (or pinch), aim at the ground and release to go there. Left stick walks, right stick turns by 30 degrees. A / X switches between day and dusk, B / Y opens the menu. The picture size adapts to the load of each view.
+- **VR headset (Meta Quest 3):** open the page in the headset browser and press "Enter VR". Hold the trigger (or pinch), aim at the ground and release to go there. Left stick walks, right stick turns by 30 degrees. A / X switches between day and dusk, B / Y opens the menu. If the ground feels too low or too high, choose "Match my real floor" in the menu and rest a controller on the floor. The picture size adapts to the load of each view.
 
 ## How it is made
 

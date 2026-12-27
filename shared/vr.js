@@ -12,7 +12,7 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
   const rig = new THREE.Group(); scene.add(rig); rig.add(camera);
   const api = { on: false, enter, frame, rig, stats: {}, scale: null, foveation: 0, level: 0, res: 1, pin: false, menuOpen: () => menu.visible };
   const head = new THREE.Vector3(), headQ = new THREE.Quaternion(), headDir = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(), qt = new THREE.Quaternion();
-  let ry = 0, lift = 0, first = false, lastX = 0, lastZ = 0;
+  let ry = 0, lift = 0, headY = 1.6, first = false, lastX = 0, lastZ = 0;
 
   // ---------------------------------------------------------------- things only seen in the headset
   const veil = uniform(0), veilMesh = new THREE.Mesh(new THREE.SphereGeometry(.3, 16, 12), new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false }));
@@ -24,7 +24,7 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
   const cursor = new THREE.Mesh(new THREE.SphereGeometry(.009, 16, 12), PLAIN(.94, .54, .24, { depthTest: false, transparent: true })); cursor.renderOrder = 12; cursor.visible = false; scene.add(cursor);
 
   // ---------------------------------------------------------------- menu: a panel in front of the visitor
-  const W = 1536, H = 1216, PW = .86, PH = PW * H / W, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const W = 1536, H = 1360, PW = .86, PH = PW * H / W, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 8; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
   const menu = new THREE.Group(), board = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshBasicNodeMaterial({ transparent: true })); board.material.colorNode = texture(tex, uv());
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false })); glow.material.colorNode = vec4(.94, .54, .24, .3); glow.position.z = .002; glow.renderOrder = 11;
@@ -32,20 +32,24 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
   const buttons = [];
   VIEWS.forEach(([n], i) => buttons.push({ n, x: 64 + (i % 3) * 474, y: 188 + Math.floor(i / 3) * 144, w: 460, h: 130, act: () => jump(i) }));
   buttons.push({ n: () => getDusk() > .5 ? 'Switch to day' : 'Switch to dusk', x: 64, y: 656, w: 460, h: 130, strong: true, act: () => { setDusk(getDusk() > .5 ? 0 : 1); paintMenu(); } },
-    { n: 'Close menu', x: 538, y: 656, w: 460, h: 130, act: () => { menu.visible = false; } }, { n: 'Leave VR', x: 1012, y: 656, w: 460, h: 130, act: () => xr.getSession()?.end() });
+    { n: 'Close menu', x: 538, y: 656, w: 460, h: 130, act: () => { menu.visible = false; } }, { n: 'Leave VR', x: 1012, y: 656, w: 460, h: 130, act: () => xr.getSession()?.end() },
+    { n: 'Match my real floor', x: 64, y: 800, w: 934, h: 130, act: () => { setting = true; paintMenu(); } });
+  const cancel = [{ n: 'Cancel', x: 64, y: 656, w: 460, h: 130, act: () => { setting = false; paintMenu(); } }];
+  let setting = false;                               // waiting for a controller or a hand on the real floor
   let hands = false;
   function paintMenu() {
     const c = cv.getContext('2d'), font = (s, wt = 400) => { c.font = `${wt} ${s}px Jost, Futura, sans-serif`; };
     c.clearRect(0, 0, W, H); c.fillStyle = '#24221e'; c.beginPath(); c.roundRect(0, 0, W, H, 40); c.fill();
     c.fillStyle = '#f0eadf'; c.textBaseline = 'middle'; font(84); c.textAlign = 'left'; c.fillText(title, 64, 104);
+    if (setting) { c.fillStyle = '#d6cbb7'; font(54); (hands ? ['Touch the real floor with your fingertips,', 'then pinch without lifting your hand.'] : ['Rest a controller on the real floor,', 'then pull its trigger.']).concat('The house will settle at that height.').forEach((t, i) => c.fillText(t, 64, 260 + i * 92)); }
     c.textAlign = 'center';
-    for (const b of buttons) {
+    for (const b of setting ? cancel : buttons) {
       c.fillStyle = b.strong ? '#f08a3c' : '#454037'; c.beginPath(); c.roundRect(b.x, b.y, b.w, b.h, 16); c.fill();
       c.fillStyle = b.strong ? '#1d1b17' : '#f0eadf'; font(54, 500); c.fillText(typeof b.n === 'function' ? b.n() : b.n, b.x + b.w / 2, b.y + b.h / 2 + 3);
     }
     c.textAlign = 'left'; c.fillStyle = '#d6cbb7'; font(46);
-    (hands ? ['Pinch and hold, aim at the ground, release to go there.', 'Pinch towards the sky to open this menu again.']
-      : ['Hold the trigger, aim at the ground, release to go there.', 'Left stick walks, right stick turns.', 'A or X changes day and dusk. B or Y opens this menu.', 'Hands work too: pinch to go, pinch at the sky for the menu.']).forEach((t, i) => c.fillText(t, 64, 868 + i * 80));
+    if (!setting) (hands ? ['Pinch and hold, aim at the ground, release to go there.', 'Pinch towards the sky to open this menu again.']
+      : ['Hold the trigger, aim at the ground, release to go there.', 'Left stick walks, right stick turns.', 'A or X changes day and dusk. B or Y opens this menu.', 'Hands work too: pinch to go, pinch at the sky for the menu.']).forEach((t, i) => c.fillText(t, 64, 1012 + i * 80));
     tex.needsUpdate = true;
   }
   document.fonts?.load('500 54px Jost').then(paintMenu, paintMenu); paintMenu();
@@ -69,10 +73,20 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
     const jm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), PLAIN(.26, .24, .22), 25); jm.frustumCulled = false; jm.visible = false; rig.add(jm); p.joints = jm; p.tip = tip;
     ray.addEventListener('connected', (e) => { p.src = e.data; body.visible = !e.data.hand && e.data.targetRayMode === 'tracked-pointer'; hands = pads.some((k) => k?.src?.hand); paintMenu(); });
     ray.addEventListener('disconnected', () => { p.src = null; p.aim = false; body.visible = beam.visible = jm.visible = false; });
-    ray.addEventListener('selectstart', () => { if (p.hot) { p.hot.act(); buzz(p, .5, 25); return; } p.aim = true; });
+    ray.addEventListener('selectstart', () => { if (p.hot) { p.hot.act(); buzz(p, .5, 25); return; } if (setting) { setFloor(p); return; } p.aim = true; });
     ray.addEventListener('selectend', () => { if (!p.aim) return; p.aim = false; if (p.target) { const t = p.target; buzz(p, .35, 20); fade(() => { me.x = t.x; me.z = t.z; me.h = surface(t.x / F, -t.z / F, t.y / F); me.y = me.h * F; place(); }); } else if (p.dirY > SKY) openMenu(); });
     return p;
   });
+  // the height of the real floor: what the headset believes can be wrong by tens of centimetres
+  const lowest = (p) => {                            // of a controller lying on the floor (its middle is about 3 cm up) or of a hand, in the room
+    if (!p.src?.hand) return p.grip.visible ? p.grip.position.y - .03 : NaN;
+    const y = Object.values(p.hand.joints ?? {}).filter((j) => j.visible).map((j) => j.position.y - (j.jointRadius ?? .008)); return y.length ? Math.min(...y) : NaN;
+  };
+  function setFloor(p) {
+    const y = lowest(p); if (!(y < headY - .25)) { buzz(p, .2, 200); return; }   // still in the air
+    lift = -y; setting = false; menu.visible = false; try { sessionStorage.setItem('floor', lift); } catch { /* private window */ } buzz(p, .8, 120); place(); setTimeout(openMenu, 1500);
+  }
+  api.floor = { set: setFloor, get lift() { return lift; }, get setting() { return setting; }, ask: (on) => { setting = on; paintMenu(); }, picture: cv };
   const buzz = (p, k, ms) => p.src?.gamepad?.hapticActuators?.[0]?.pulse?.(k, ms);
 
   // arc of the teleport, then the closest free place to where it lands
@@ -101,7 +115,7 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
     if (!rayL.intersectPlane(plane, p.hit)) return false;
     const l = menu.worldToLocal(v.copy(p.hit)), x = (l.x / PW + .5) * W, y = (.5 - l.y / PH) * H;
     if (x < 0 || y < 0 || x > W || y > H) return false;
-    p.hot = buttons.find((b) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) ?? null;
+    p.hot = (setting ? cancel : buttons).find((b) => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) ?? null;
     return true;
   }
 
@@ -118,7 +132,7 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
     const g = p.src?.gamepad; if (!g || p.src.hand) return;
     const on = (k) => !!g.buttons[k]?.pressed, edge = (k) => { const n = on(k), r = n && !p.was[k]; p.was[k] = n; return r; };
     if (edge(4)) { setDusk(getDusk() > .5 ? 0 : 1); if (menu.visible) paintMenu(); buzz(p, .3, 15); }
-    if (edge(5)) { if (menu.visible) menu.visible = false; else openMenu(); }
+    if (edge(5)) { if (menu.visible) { menu.visible = false; setting = false; } else openMenu(); }
     const dz = (a) => Math.abs(a) < .15 ? 0 : (a - Math.sign(a) * .15) / .85, x = g.axes[2] ?? 0, y = g.axes[3] ?? 0;
     if (p.src.handedness === 'left') { stick.x = dz(x); stick.y = -dz(y); } else if (Math.abs(x) > .7 && !p.turned) { p.turned = true; ry -= Math.sign(x) * Math.PI / 6; place(); } else if (Math.abs(x) < .4) p.turned = false;
   }
@@ -150,8 +164,8 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
     const f = xr.getFrame(), pose = f?.getViewerPose(xr.getReferenceSpace()); if (!pose) return;
     for (const e of pose.views) e.requestViewportScale?.(api.res);
     { const t = xr._xrRenderTarget, c = xr.getCamera().cameras[0]?.viewport; if (t?.multiview && c) t.viewport.set(c.x, t.height - c.y - c.w, c.z, c.w); }   // three.js draws multiview over the whole layer and ignores the smaller size (r186)
-    const { position: P, orientation: O } = pose.transform; head.set(P.x, 0, P.z); headQ.set(O.x, O.y, O.z, O.w);
-    if (first) { first = false; lift = P.y < 1.3 ? 1.6 - P.y : 0; ry = me.yaw - headYaw(); me.y = me.h * F; place(); }   // seated visitors are raised to standing height
+    const { position: P, orientation: O } = pose.transform; head.set(P.x, 0, P.z); headY = P.y; headQ.set(O.x, O.y, O.z, O.w);
+    if (first) { first = false; lift = 0; try { lift = Number(sessionStorage.getItem('floor')) || 0; } catch { /* private window */ } setting = !lift && P.y > 1.95; ry = me.yaw - headYaw(); me.y = me.h * F; place(); }   // eyes higher than nearly anyone's: the floor of the headset is wrong, ask for the real one
     // steps in the real room
     v.copy(head).applyAxisAngle(UP, ry).add(rig.position); const nx = v.x, nz = v.z;
     if (Math.hypot(nx - lastX, nz - lastZ) > 0) { me.x = lastX = nx; me.z = lastZ = nz; if (free(nx / F, -nz / F, me.h)) me.h = surface(nx / F, -nz / F, me.h); }
@@ -159,7 +173,7 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
     me.yaw = ry + headYaw(); walk(dt); light(dt); place();
     camWorld.set(P.x, P.y, P.z).applyAxisAngle(UP, ry).add(rig.position); headDir.set(0, 0, -1).applyQuaternion(headQ).applyAxisAngle(UP, ry);
     uEye.value.copy(camWorld); veilMesh.position.set(P.x, P.y, P.z); if (ticks++ % 15 === 0) thin(camWorld.x, camWorld.y, camWorld.z);
-    if (menu.visible && menu.position.distanceTo(camWorld) > 2.5) menu.visible = false;   // left behind
+    if (menu.visible && menu.position.distanceTo(camWorld) > 2.5) menu.visible = setting = false;   // left behind
     // pointing
     dots.visible = spot.visible = cursor.visible = glow.visible = false;
     for (const p of pads) {
