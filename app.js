@@ -14,14 +14,15 @@ const FL = 5.25, LT = 2.9167, CEIL = 14.667, L = 77.3, W = 28.667, GX = 22.02;
 const TX0 = -21.98, TX1 = 33.27, TY0 = -23.354, TY1 = -0.708, SX0 = 10.64, SX1 = 22.66;
 const coarse = matchMedia('(pointer: coarse)').matches, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// ------------------------------------------------------------------ headset: WebXR needs the WebGL 2 backend, a lighter scene and no full-screen passes
+// ------------------------------------------------------------------ headset: WebXR needs the WebGL 2 backend, a lighter scene and no full-screen passes.
+// Phones and tablets draw that same light scene, which leaves them enough power for the full definition of their screen.
 const query = new URLSearchParams(location.search);
 const xrOK = await (navigator.xr?.isSessionSupported('immersive-vr') ?? Promise.resolve(false)).catch(() => false);
-const headset = /OculusBrowser|Quest|PicoBrowser/i.test(navigator.userAgent);
-const VR = xrOK && (headset || query.has('vr'));
+const headset = /OculusBrowser|Quest|PicoBrowser|Wolvic|Mobile VR/i.test(navigator.userAgent);
+const VR = xrOK && (headset || query.has('vr')), PHONE = coarse && !headset && !VR, LITE = VR || PHONE;
 
 // ------------------------------------------------------------------ loading
-const man = await (await fetch(VR ? 'data/scene-vr.json' : 'data/scene.json')).json();
+const man = await (await fetch(LITE ? 'data/scene-vr.json' : 'data/scene.json')).json();
 const total = man.bytes + Object.values(man.tex).reduce((a, t) => a + t.bytes, 0);
 let got = 0;
 async function bytes(url) {
@@ -37,11 +38,11 @@ async function bytes(url) {
   return new Blob(parts);
 }
 
-const renderer = new THREE.WebGPURenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance', forceWebGL: VR || query.has('webgl'), multiview: VR });
+const renderer = new THREE.WebGPURenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance', forceWebGL: LITE || query.has('webgl'), multiview: VR });
 renderer.toneMapping = THREE.NoToneMapping;
-if (VR) renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // the materials write display values themselves, see paint(). Before init(): otherwise the context, and with it the headset view, gets no MSAA
+if (LITE) renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // the materials write display values themselves, see paint(). Before init(): otherwise the context, and with it the headset view, gets no MSAA
 try { await renderer.init(); } catch (e) { $('msg').textContent = 'This browser cannot draw the 3D view: it needs WebGPU or WebGL 2.'; throw e; }
-const maxTex = Math.min(renderer.backend.device?.limits.maxTextureDimension2D ?? renderer.backend.gl?.getParameter(3379) ?? 4096, coarse && !VR ? 2048 : 8192);
+const maxTex = Math.min(renderer.backend.device?.limits.maxTextureDimension2D ?? renderer.backend.gl?.getParameter(3379) ?? 4096, PHONE ? (navigator.deviceMemory >= 6 ? 8192 : navigator.deviceMemory >= 4 ? 4096 : 3072) : 8192);
 
 const MIP = new Set(['env_day', 'env_dusk', 'envin_day', 'envin_dusk', 'slab', 'prima', 'teak', 'walnut', 'bark', 'albedo', 'pano_day', 'pano_dusk']);
 const T = {};
@@ -60,27 +61,27 @@ async function loadTex(name) {
   t.wrapS = /^env|^pano/.test(name) ? THREE.RepeatWrapping : /prima|teak|walnut|bark/.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
   t.wrapT = /prima|teak|walnut|bark/.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
   if (name === 'slab') t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  if (VR && /^(A|B|ground)_/.test(name)) {         // light maps: only a few smaller levels, so that thin lines do not flicker far away and islands do not mix
+  if (LITE && /^(A|B|ground)_/.test(name)) {         // light maps: only a few smaller levels, so that thin lines do not flicker far away and islands do not mix
     t.mipmaps = [bmp]; for (let i = 1; i < 4; i++) t.mipmaps.push(await createImageBitmap(bmp, { resizeWidth: bmp.width >> i, resizeHeight: bmp.height >> i, resizeQuality: 'medium', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
     t.minFilter = THREE.LinearMipmapLinearFilter;
   }
-  t.anisotropy = VR ? (+query.get('an') || 4) : 8; t.needsUpdate = true;
+  t.anisotropy = LITE ? (+query.get('an') || 4) : 8; t.needsUpdate = true;
   T[name] = t;
 }
 const unbase = (s) => Uint8Array.fromBase64?.(s) ?? Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const unzip = async (b) => new Response(new Blob([unbase(JSON.parse(await b.text()))]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 let bin;
-try { [bin] = await Promise.all([bytes(VR ? 'data/geometry-vr.json' : 'data/geometry.json').then(unzip), ...Object.keys(man.tex).map(loadTex)]); } catch (e) { $('msg').textContent = 'The scene did not load completely. Reload the page to try again.'; throw e; }
+try { [bin] = await Promise.all([bytes(LITE ? 'data/geometry-vr.json' : 'data/geometry.json').then(unzip), ...Object.keys(man.tex).map(loadTex)]); } catch (e) { $('msg').textContent = 'The scene did not load completely. Reload the page to try again.'; throw e; }
 const arr = (C, [o, n]) => new C(bin, o, n);
 
 // ------------------------------------------------------------------ light helpers (textures store (value / scale) ^ 1/2.2)
 const uEye = uniform(new THREE.Vector3()), uDusk = uniform(0), uAdapt = uniform(1), uWind = uniform(still ? 0 : 1);
 // headset: x ^ 2.2 as a polynomial (within a few %), far cheaper than pow
-const dec = (c, s) => VR ? Fn(() => { const x = vec3(c.rgb).toVar(); return x.mul(x).mul(x.mul(x.mul(-0.5176).add(0.9533)).add(0.5327)).mul(s); })() : pow(c.rgb, vec3(2.2)).mul(s);
+const dec = (c, s) => LITE ? Fn(() => { const x = vec3(c.rgb).toVar(); return x.mul(x).mul(x.mul(x.mul(-0.5176).add(0.9533)).add(0.5327)).mul(s); })() : pow(c.rgb, vec3(2.2)).mul(s);
 const both = (a, b) => mix(a.mul(E_DAY), b.mul(E_DUSK), uDusk);
 const S = (n) => man.tex[n].scale;
 // headset: only read the state that is shown, both only while the light changes. Shared values are stored before the branches.
-const two = (n, c, read) => VR ? Fn(() => {
+const two = (n, c, read) => LITE ? Fn(() => {
   const q = vec2(c).toVar(), o = vec3(0).toVar();
   If(uDusk.lessThan(.997), () => { o.addAssign(dec(read(T[n + '_day'], q), S(n + '_day')).mul(E_DAY).mul(uDusk.oneMinus())); });
   If(uDusk.greaterThan(.003), () => { o.addAssign(dec(read(T[n + '_dusk'], q), S(n + '_dusk')).mul(E_DUSK).mul(uDusk)); });
@@ -96,7 +97,7 @@ const roomRefl = (p, r, l) => {
   const a = IN0.sub(p).div(r), b = IN1.sub(p).div(r), m = max(a, b);
   return litLod('envin', dirUV(normalize(p.add(r.mul(min(m.x, min(m.y, m.z)))).sub(INC))), l);
 };
-const refl = (p, r, l) => VR ? Fn(() => {
+const refl = (p, r, l) => LITE ? Fn(() => {
   const P = vec3(p).toVar(), D = vec3(r).toVar(), o = vec3(0).toVar();
   If(insideAt(P).greaterThan(.5), () => { o.assign(roomRefl(P, D, l)); }).Else(() => { o.assign(litLod('env', dirUV(D), l)); });
   return o;
@@ -106,16 +107,16 @@ const lum = (c) => dot(c, vec3(.2126, .7152, .0722));
 const gradeExact = (hdr) => { const d = sRGBTransferOETF(clamp(agxToneMapping(hdr, float(1)), 0, 1)), k = mix(d, smoothstep(0, 1, d), .22); return mix(vec3(lum(k)), k, 1.06); };
 // headset: the same curve read from a small colour cube, whose axes are sqrt(c / (c + .35))
 const LUT_N = 48;
-const lut = VR ? (() => {
+const lut = LITE ? (() => {
   const fine = query.has('lut16'), d = new (fine ? Uint16Array : Uint8Array)(LUT_N ** 3 * 4), axis = Array.from({ length: LUT_N }, (_, i) => { const t = Math.min(.9995, i / (LUT_N - 1)) ** 2; return .35 * t / (1 - t); });
   let o = 0;
   for (const b of axis) for (const g of axis) for (const r of axis) { for (const v of gradeJS(r, g, b)) d[o++] = fine ? THREE.DataUtils.toHalfFloat(v) : Math.round(Math.min(1, Math.max(0, v)) * 255); d[o++] = fine ? 15360 : 255; }
   const t = new THREE.Data3DTexture(d, LUT_N, LUT_N, LUT_N); t.format = THREE.RGBAFormat; t.type = fine ? THREE.HalfFloatType : THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 })() : null;
-const grade = !VR || query.has('exact') ? gradeExact : (hdr) => Fn(() => { const c = max(vec3(hdr), 0).toVar(); return texture3D(lut, sqrt(c.div(c.add(.35))).mul((LUT_N - 1) / LUT_N).add(.5 / LUT_N)).level(0).rgb; })();
+const grade = !LITE || query.has('exact') ? gradeExact : (hdr) => Fn(() => { const c = max(vec3(hdr), 0).toVar(); return texture3D(lut, sqrt(c.div(c.add(.35))).mul((LUT_N - 1) / LUT_N).add(.5 / LUT_N)).level(0).rgb; })();
 // colour of a material: light, graded later by the full-screen pass, or (headset) graded right here, per vertex for the small things
-const paint = (c, a = 1) => vec4(VR ? grade(c.mul(uAdapt)) : c, a);
-const paintV = (c) => VR ? vec4(varying(grade(c.mul(uAdapt))), 1) : vec4(varying(c), 1);
+const paint = (c, a = 1) => vec4(LITE ? grade(c.mul(uAdapt)) : c, a);
+const paintV = (c) => LITE ? vec4(varying(grade(c.mul(uAdapt))), 1) : vec4(varying(c), 1);
 const groundUV = (p) => vec2(p.x.sub(man.centre[0]).add(man.near), p.z.negate().sub(man.centre[1]).add(man.near)).div(man.near * 2);
 
 const scene = new THREE.Scene();
@@ -145,7 +146,7 @@ const isTop = () => step(abs(positionWorld.y.sub(LT * F)), .004);
 const MATS = {
   'White painted steel': () => [flat(.79, .785, .765), .04, 3.2], 'White plaster': () => [flat(.80, .79, .77), 0, 0], 'Precast concrete': () => [flat(.36, .35, .33), 0, 0],
   'Travertine floor': () => [slabAt(positionWorld), .045, 2.4],
-  'Travertine terrace': () => [VR ? Fn(() => {     // one of the two textures is read, never both
+  'Travertine terrace': () => [LITE ? Fn(() => {     // one of the two textures is read, never both
     const c = vec3(0).toVar(), P = vec3(positionWorld).toVar(), q = tuv.yx.div(vec2(3.35, 2.44)).toVar(), gx = dFdx(q).toVar(), gy = dFdy(q).toVar(), dx = dFdx(P.xz).toVar(), dy = dFdy(P.xz).toVar();
     If(isTop().greaterThan(.5), () => { c.assign(slabAt(P, dx, dy)); }).Else(() => { c.assign(dec(texture(T.slab, q).grad(gx, gy), 1)); });
     return c.mul(.8);
@@ -207,13 +208,13 @@ const heightTex = (() => {                         // the same heights for the g
   const t = new THREE.DataTexture(h, n, n, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 })();
 {
-  const n = VR ? 80 : 160, g = new THREE.PlaneGeometry(2 * RN, 2 * RN, n, n).rotateX(-Math.PI / 2).translate(CX, 0, -CY), p = g.attributes.position;
+  const n = LITE ? 80 : 160, g = new THREE.PlaneGeometry(2 * RN, 2 * RN, n, n).rotateX(-Math.PI / 2).translate(CX, 0, -CY), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, groundH(p.getX(i) / F, -p.getZ(i) / F) * F);
   const m = new THREE.MeshBasicNodeMaterial(), c = groundUV(positionWorld);
   m.colorNode = paint(dec(texture(T.albedo, c), S('albedo')).mul(lit('ground', c)));
-  const lawn = new THREE.Mesh(g, m); lawn.renderOrder = VR ? 4.4 : 0; scene.add(lawn);   // headset: drawn after what hides it
+  const lawn = new THREE.Mesh(g, m); lawn.renderOrder = LITE ? 4.4 : 0; scene.add(lawn);   // headset: drawn after what hides it
   // dome around the near zone: the panorama starts at 42 % of its full height
-  const A = VR ? 72 : 128, H = VR ? 24 : 48, R = RN - .4, e0 = (.42 - .5) * Math.PI, pos = [], u = [], ix = [];
+  const A = LITE ? 72 : 128, H = LITE ? 24 : 48, R = RN - .4, e0 = (.42 - .5) * Math.PI, pos = [], u = [], ix = [];
   for (let j = 0; j <= H; j++) for (let i = 0; i <= A; i++) {
     const e = e0 + (Math.PI / 2 - e0) * j / H, a = (i / A - .5) * Math.PI * 2;
     pos.push(CX + R * Math.cos(e) * Math.sin(a), 2.6 + R * Math.sin(e), -CY - R * Math.cos(e) * Math.cos(a)); u.push(i / A, j / H);
@@ -221,7 +222,7 @@ const heightTex = (() => {                         // the same heights for the g
   }
   const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); s.setIndex(ix);
   const sm = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); sm.colorNode = paint(lit('pano', uv()));
-  const dome = new THREE.Mesh(s, sm); dome.renderOrder = VR ? 4.5 : 0; scene.add(dome);
+  const dome = new THREE.Mesh(s, sm); dome.renderOrder = LITE ? 4.5 : 0; scene.add(dome);
 }
 
 // ------------------------------------------------------------------ trees: every leaf is an instance with its own baked light
@@ -245,7 +246,7 @@ function leafMaterial(k, grow) {
   const ip = attribute('ip', 'vec4'), q = normalize(attribute('iq', 'vec4')), p0 = ip.xyz.mul(SPAN).add(LO), rnd = attribute('ca', 'vec4').w;
   let p = p0.add(rot(q, positionGeometry.mul(ip.w.mul(.6).mul(grow))));
   if (k !== 'litter') {                             // breeze: slow sway of the branches, quick flutter of the leaf
-    const amp = smoothstep(1.5, 12, p0.y).mul(uWind).mul(VR ? float(1).sub(smoothstep(9, 20, p0.sub(uEye).length())) : 1), t = time;
+    const amp = smoothstep(1.5, 12, p0.y).mul(uWind).mul(LITE ? float(1).sub(smoothstep(9, 20, p0.sub(uEye).length())) : 1), t = time;
     const sway = vec3(sin(t.mul(.9).add(p0.x.mul(.35)).add(p0.z.mul(.2))), 0, cos(t.mul(.7).add(p0.z.mul(.4)))).mul(.035);
     p = p.add(sway.mul(amp)).add(vec3(sin(t.mul(3.1).add(rnd.mul(40))), cos(t.mul(2.7).add(rnd.mul(60))), sin(t.mul(3.7).add(rnd.mul(25)))).mul(positionGeometry.y).mul(.012).mul(amp));
   }
@@ -296,9 +297,9 @@ function leaves(g, b, m) {
   return o;
 }
 const bound = (o, [x, y, z, r]) => { o.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r); o.frustumCulled = true; };
-const SOUP = VR ? [soupMaterial(true), soupMaterial(false)] : null;
+const SOUP = LITE ? [soupMaterial(true), soupMaterial(false)] : null;
 for (const [k, b] of Object.entries(man.leaf)) {
-  if (!VR) { const grow = uniform(1), o = leaves(leafGeometry(k === 'oval' ? OVAL : MAPLE), b, leafMaterial(k, grow)); foliage.push({ g: o.geometry, n: b.n, grow, k }); continue; }
+  if (!LITE) { const grow = uniform(1), o = leaves(leafGeometry(k === 'oval' ? OVAL : MAPLE), b, leafMaterial(k, grow)); foliage.push({ g: o.geometry, n: b.n, grow, k }); continue; }
   const maple = k !== 'oval', shape = maple ? MAPLE6 : OVAL4, most = Math.ceil(Math.max(...b.map((c) => c.n)) * KEEP);
   const full = maple ? soupIndex(6, [0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5], most) : soupIndex(4, [0, 1, 2, 0, 2, 3], most), kite = maple ? soupIndex(6, [0, 1, 3, 0, 3, 5], most) : full, one = soupIndex(maple ? 6 : 4, maple ? [0, 2, 4] : [0, 1, 2], most);
   for (const c of b) {
@@ -319,13 +320,14 @@ for (const [k, b] of Object.entries(man.leaf)) {
   const w = positionWorld, n = abs(normalWorld), k = smoothstep(-.25, .25, n.x.sub(n.z));
   const bk = mix(texture(T.bark, vec2(w.x.div(1.6), w.y.div(3.2))), texture(T.bark, vec2(w.z.div(1.6), w.y.div(3.2))), k);
   m.colorNode = paint(dec(bk, S('bark')).mul(vec3(.088, .077, .063)).mul(varying(both(dec(attribute('ca', 'vec4'), sa), dec(attribute('cb', 'vec4'), sb)))));
-  if (!VR) { const o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o); }
+  if (!LITE) { const o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o); }
   else for (const c of b.chunks) {
     const h = new THREE.BufferGeometry(); for (const n in g.attributes) h.setAttribute(n, g.attributes[n]); h.setIndex(g.index); h.setDrawRange(c.start, c.limb + c.twig);
     const o = new THREE.Mesh(h, m); o.matrixAutoUpdate = false; bound(o, c.sphere); scene.add(o); cells.push({ o, k: 'wood', w: c, c: c.sphere });
   }
 }
 // headset: each cell shows fewer, larger leaves and fewer twigs with distance; near cells are drawn first
+const LOD = PHONE ? [14, 30] : [5, 13];           // metres; a phone draws one picture, not two
 let leafK = 1, lawnK = 1, thinned = [1e9, 0, 0, 0];
 function thin(x, y, z) {
   if (Math.hypot(x - thinned[0], z - thinned[2]) < 1.2 && Math.abs(y - thinned[1]) < .8 && thinned[3] === leafK + lawnK) return;   // never while only the head moves
@@ -338,7 +340,7 @@ function thin(x, y, z) {
     const f = Math.min(KEEP, Math.max(.16, 9 / (d + 1))) * leafK;
     if (e.w) { if (d > 15) e.o.geometry.setDrawRange(...e.w.far); else e.o.geometry.setDrawRange(e.w.start, e.w.limb + Math.floor(e.w.twig / 3 * f * .75) * 3); }
     else {
-      const litter = e.k === 'litter', t = litter ? 1 : d < 5 ? 0 : d < 13 ? 1 : 2, [ix, n, grow] = e.lod[t], g = e.o.geometry;   // whole leaf, two triangles, one triangle
+      const litter = e.k === 'litter', t = litter ? 1 : d < LOD[0] ? 0 : d < LOD[1] ? 1 : 2, [ix, n, grow] = e.lod[t], g = e.o.geometry;   // whole leaf, two triangles, one triangle
       if (g.index !== ix) g.setIndex(ix);
       e.o.material = SOUP[t < 2 && !litter ? 0 : 1]; g.setDrawRange(0, Math.ceil(e.n * (litter ? 1 : f / KEEP)) * n); e.o.userData.grow = litter ? 1.4 : grow * f ** -.36;
     }
@@ -365,9 +367,9 @@ function grass(count, size, width, height, simple) {
   m.colorNode = paintV(mix(alb, vec3(.12, .165, .03), .45).mul(tint).mul(litLod('ground', c, 0)));
   const o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o); lawns.push({ o, g, n: count });
 }
-if (VR) { grass(17000, 6.5, .0052, .105); grass(30000, 21, .0145, .105, true); } else { grass(110000, 10, .0030, .105); grass(170000, 32, .0085, .10); }
+if (LITE) { grass(17000, 6.5, .0052, .105); grass(30000, 21, .0145, .105, true); } else { grass(110000, 10, .0030, .105); grass(170000, 32, .0085, .10); }
 {                                                  // crisp fallen leaves near the visitor, where the lawn picture shows leaves
-  const n = VR ? 7000 : 26000, size = VR ? 11 : 15, g = VR ? mapleLite() : leafGeometry(MAPLE); g.instanceCount = n;
+  const n = LITE ? 7000 : 26000, size = LITE ? 11 : 15, g = LITE ? mapleLite() : leafGeometry(MAPLE); g.instanceCount = n;
   const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }), r = (k) => hash(instanceIndex.add(k * 1000003 + 77));
   const e = uEye.xz, q = mod(vec2(r(1), r(2)).mul(size).sub(e), vec2(size)).add(e).sub(size / 2), c = groundUV(vec3(q.x, 0, q.y));
   const alb = dec(texture(T.albedo, c).level(1), S('albedo')), dry = float(1).sub(smoothstep(.92, 1.08, alb.g.div(alb.r.add(.001))));
@@ -396,11 +398,11 @@ if (!still) {
 
 // marker shown where a click sends the visitor
 const ring = new THREE.Mesh(new THREE.RingGeometry(.17, .2, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }));
-ring.material.colorNode = VR ? vec4(1, 1, 1, .85) : vec4(2, 2, 2, .8); ring.visible = false; ring.renderOrder = 6; scene.add(ring);
+ring.material.colorNode = LITE ? vec4(1, 1, 1, .85) : vec4(2, 2, 2, .8); ring.visible = false; ring.renderOrder = 6; scene.add(ring);
 
 // ------------------------------------------------------------------ picture: slight glow, grading, dithering
 let draw = () => renderer.render(scene, camera);
-if (!VR) {
+if (!LITE) {
   const pipeline = new THREE.RenderPipeline(renderer), col = pass(scene, camera).getTextureNode();
   const glow = bloom(col.mul(uAdapt), .12, .5, 1.6);
   pipeline.outputColorTransform = false;
@@ -505,8 +507,9 @@ function walk(dt) {
 }
 
 // ------------------------------------------------------------------ quality: fewer pixels, leaves and blades when the device cannot keep up
-const Q = [[2, 1, 1], [1.5, 1, 1], [1.25, .8, .8], [1, .65, .6], [.8, .5, .4], [.65, .35, .2]];
-let q = coarse && !VR ? 2 : 0, acc = 0, cnt = 0, calm = 0, floorQ = 0;
+const Q = PHONE ? [[3, 1, 1], [2.5, 1, 1], [2, 1, 1], [1.7, .85, .75], [1.45, .7, .55], [1.25, .5, .4]] : [[2, 1, 1], [1.5, 1, 1], [1.25, .8, .8], [1, .65, .6], [.8, .5, .4], [.65, .35, .2]];
+let q = PHONE ? 1 : 0, calm = 0, settle = 1500, upAt = 0, wait = 15000, vain = 0, before = 0, fixed = false;
+const times = [];
 function density(lf, gr) {
   leafK = lf; lawnK = gr;
   for (const f of foliage) { f.g.instanceCount = Math.round(f.n * lf); f.grow.value = lf ** -.42; }
@@ -528,7 +531,7 @@ const light = (dt) => { adapt(1 - Math.exp(-dt * 2.5)); const d = dusk - uDusk.v
 const setDusk = (v) => { dusk = v; $('dusk').value = v * 100; };
 let vr = null;
 if (VR) vr = (await import('./vr.js')).setup({ renderer, scene, camera, me, stick, walk, light, thin, density, go, free, surface, VIEWS, F, uEye, setDusk, getDusk: () => dusk });
-if (xrOK) {
+if (xrOK && !PHONE) {
   $('vr').hidden = false;
   $('vr').addEventListener('click', () => { if (vr) vr.enter(); else { query.set('vr', ''); location.search = query; } });
 }
@@ -540,21 +543,26 @@ function step_(dt) {
   if (camera.fov !== f) camera.fov = f;
   camera.position.set(me.x, me.y + eye, me.z); camera.rotation.set(me.pitch, me.yaw, 0); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   uEye.value.copy(camera.position);
-  if (VR) thin(me.x, me.y + eye, me.z);
+  if (LITE) thin(me.x, me.y + eye, me.z);
 }
 function frame(now) {
   now ??= performance.now(); const ms = Math.max(0, now - last); last = now;
   if (vr?.on) { vr.frame(Math.min(.05, ms / 1000)); draw(); return; }
   step_(Math.min(.05, ms / 1000));
   draw();
-  if (ms < 200 && !document.hidden && !window.tour.pin) {
-    acc += ms; cnt++;
-    if (cnt >= 45) {
-      const m = acc / cnt; acc = cnt = 0;
-      if (m > 23 && q < Q.length - 1) { floorQ = q + 1; calm = 0; quality(q + 1); }
-      else if (m < 17.5 && q > floorQ && ++calm > 6) { calm = 0; quality(q - 1); }
-    }
+  if (ms < 200 && !document.hidden && !window.tour.pin && !fixed) govern(ms, now);
+}
+function govern(ms, now) {                         // the median ignores the hitches of loading and of a change of level
+  if ((settle -= ms) > 0) return;
+  if (times.push(ms) < 40) return;
+  const m = times.sort((a, b) => a - b)[20]; times.length = 0;
+  if (PHONE && before) {                           // a screen held at 30 Hz (battery saver) gains nothing from a softer picture: give it back
+    vain = m > before * .93 ? vain + 1 : 0; before = 0;
+    if (vain > 1) { fixed = true; quality(Math.max(1, q - 2)); return; }
   }
+  if (m > 23 && q < Q.length - 1) { calm = 0; before = m; upAt = now + wait; wait = Math.min(240000, wait * 2); settle = 400; quality(q + 1); }
+  else if (m < 17.5 && q > 0 && now > upAt) { if (++calm > 5) { calm = 0; settle = 400; quality(q - 1); } }
+  else calm = 0;
 }
 window.tour = { vr, cells, lawns, me, go, step: step_, camera, renderer, quality, set dusk(v) { dusk = v; uDusk.value = v; $('dusk').value = v * 100; adapt(1); }, get q() { return q; }, pin: false, free, surface, scene, setGoal(x, y) { goal = { x: x * F, z: -y * F, y: 0 }; stuck = 0; } };
 const start = (s) => {

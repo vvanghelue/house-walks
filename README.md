@@ -16,6 +16,10 @@ Open the link in the headset browser and press "Enter VR".
 
 The target is 90 Hz. The picture size adapts to the load of each view, up to 2100 x 2200 per eye with MSAA 4x.
 
+## On a phone
+
+Drag to look, tap the ground to walk. Phones draw the lighter headset scene at the full definition of their screen.
+
 ## On a computer
 
 Drag to look, click the ground or use W A S D to walk, slide from day to dusk. It uses WebGPU, or WebGL 2 where WebGPU is missing.

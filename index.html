@@ -39,6 +39,7 @@ input[type=range]{accent-color:var(--leaf);width:clamp(84px,9vw,150px);height:44
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:0 0 12px}dt{color:var(--soft)}dd{margin:0}
 #hint{position:absolute;left:50%;bottom:16px;translate:-50% 0;background:var(--stone);padding:8px 16px;border-radius:4px;max-width:calc(100% - 32px);text-align:center;transition:opacity .5s;pointer-events:none}
 @media(max-width:1230px){footer{flex-wrap:wrap;padding:8px 12px;gap:0 14px}#views{order:3;flex-basis:100%}footer h2{flex:1}footer h2 small{display:none}}
+@media(max-width:560px){footer{flex-wrap:wrap;gap:0 8px}footer h2{white-space:nowrap;font-size:17px}label{gap:6px}input[type=range]{width:clamp(40px,calc(52vw - 146px),110px)}button{padding:0 8px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.tsl.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"}}</script>
