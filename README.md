@@ -8,6 +8,8 @@ Real-time 3D walks through famous modern houses, in the browser, on a phone and 
 |---|---|
 | [![Fallingwater above its waterfalls, rendered in Blender Cycles](fallingwater/preview.jpg)](https://vvanghelue.github.io/house-walks/fallingwater/) | [![The Farnsworth House from the south-west, rendered in Blender Cycles](farnsworth-house/preview.jpg)](https://vvanghelue.github.io/house-walks/farnsworth-house/) |
 | **Fallingwater**, Frank Lloyd Wright, Mill Run, Pennsylvania, 1937 | **Farnsworth House**, Ludwig Mies van der Rohe, Plano, Illinois, 1951 |
+| [![Veranda of the Suteki House at dusk, rendered in Blender Cycles](suteki-house/preview.jpg)](https://vvanghelue.github.io/house-walks/suteki-house/) | |
+| **Suteki House**, Kengo Kuma, Happy Valley, Oregon, 2017 | |
 
 ## Controls
 
@@ -25,6 +27,7 @@ Sources and limits:
 
 - **Farnsworth House:** measured drawings of the Historic American Buildings Survey (HABS IL-1105, 2009, public domain). Furniture layout, curtains, trees, terrain and colours were set by eye from photographs.
 - **Fallingwater:** main dimensions read from published plans and photographs. It is an interpretation, not a survey: many dimensions, the furniture, the rocks and the forest were set by eye.
+- **Suteki House:** plan, levels and roof slopes read from the plans and sections [published by the architect](https://kkaa.co.jp/en/project/suteki-house/). Joinery, furniture, planting, stones and colours were set by eye from photographs. The compass orientation is an assumption: the top of the plan is taken as north. The garage and service rooms are closed.
 
 ## Folders
 
@@ -47,3 +50,5 @@ blender -b bake/web.blend -P web_nav.py -- bake   # walking grid
 blender -b bake/web.blend -P web_export.py -- bake ../../fallingwater/data
 node web_pack.mjs                                 # needs meshoptimizer
 ```
+
+The Suteki House is rebuilt with the same commands from `blender/suteki-house/`, with its own `.blend` and data folder. One more command goes before the export, to find the parts of the light maps hidden inside walls: `blender -b suteki-house.blend -P web_solid.py -- bake`.

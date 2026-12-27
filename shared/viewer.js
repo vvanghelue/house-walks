@@ -83,17 +83,19 @@ const dec = (c, s) => LITE ? Fn(() => { const x = vec3(c.rgb).toVar(); return x.
 const both = (a, b) => mix(a.mul(E_DAY), b.mul(E_DUSK), uDusk);
 const S = (n) => man.tex[n].scale;
 // headset: only read the state that is shown, both only while the light changes. Shared values are stored before the branches.
+const raw = (n, t) => man.tex[n].sq ? vec4(t.rgb.mul(t.rgb), 1) : t;       // light maps with finer dark tones are stored as a square root
 const two = (n, c, read) => LITE ? Fn(() => {
   const q = vec2(c).toVar(), o = vec3(0).toVar();
-  If(uDusk.lessThan(.997), () => { o.addAssign(dec(read(T[n + '_day'], q), S(n + '_day')).mul(E_DAY).mul(uDusk.oneMinus())); });
-  If(uDusk.greaterThan(.003), () => { o.addAssign(dec(read(T[n + '_dusk'], q), S(n + '_dusk')).mul(E_DUSK).mul(uDusk)); });
+  If(uDusk.lessThan(.997), () => { o.addAssign(dec(raw(n + '_day', read(T[n + '_day'], q)), S(n + '_day')).mul(E_DAY).mul(uDusk.oneMinus())); });
+  If(uDusk.greaterThan(.003), () => { o.addAssign(dec(raw(n + '_dusk', read(T[n + '_dusk'], q)), S(n + '_dusk')).mul(E_DUSK).mul(uDusk)); });
   return o;
-})() : both(dec(read(T[n + '_day'], c), S(n + '_day')), dec(read(T[n + '_dusk'], c), S(n + '_dusk')));
+})() : both(dec(raw(n + '_day', read(T[n + '_day'], c)), S(n + '_day')), dec(raw(n + '_dusk', read(T[n + '_dusk'], c)), S(n + '_dusk')));
 const lit = (n, c) => two(n, c, (t, q) => texture(t, q));
 const litLod = (n, c, l) => two(n, c, (t, q) => texture(t, q).level(l));
 const dirUV = (d) => vec2(atan(d.x, d.z.negate()).div(Math.PI * 2).add(.5), asin(clamp(d.y, -1, 1)).div(Math.PI).add(.5));
 const IN0 = vec3(H.room.x[0] * F, H.room.z[0] * F, -H.room.y[1] * F), IN1 = vec3(H.room.x[1] * F, H.room.z[1] * F, -H.room.y[0] * F), INC = vec3(H.room.eye[0] * F, H.room.eye[2] * F, -H.room.eye[1] * F);   // the main room, a box
 const insideAt = (p) => step(IN0.x.add(.02), p.x).mul(step(p.x, IN1.x)).mul(step(IN0.z, p.z)).mul(step(p.z, IN1.z)).mul(step(IN0.y.sub(.01), p.y)).mul(step(p.y, IN1.y));
+const hallAt = !H.halls ? null : (p) => H.halls.map(([a, b, c, d, e, f]) => step(a * F, p.x).mul(step(p.x, b * F)).mul(step(-d * F, p.z)).mul(step(p.z, -c * F)).mul(step(e * F - .01, p.y)).mul(step(p.y, f * F))).reduce((m, v) => max(m, v));   // other rooms: reflect the same indoor picture, not the sky
 // reflections: outdoor panorama, or the room seen from its centre and re-projected on its walls
 const roomRefl = (p, r, l) => {
   const a = IN0.sub(p).div(r), b = IN1.sub(p).div(r), m = max(a, b);
@@ -101,9 +103,9 @@ const roomRefl = (p, r, l) => {
 };
 const refl = (p, r, l) => LITE ? Fn(() => {
   const P = vec3(p).toVar(), D = vec3(r).toVar(), o = vec3(0).toVar();
-  If(insideAt(P).greaterThan(.5), () => { o.assign(roomRefl(P, D, l)); }).Else(() => { o.assign(litLod('env', dirUV(D), l)); });
+  If(insideAt(P).greaterThan(.5), () => { o.assign(roomRefl(P, D, l)); }).Else(() => { if (hallAt) If(hallAt(P).greaterThan(.5), () => { o.assign(litLod('envin', dirUV(D), l)); }).Else(() => { o.assign(litLod('env', dirUV(D), l)); }); else o.assign(litLod('env', dirUV(D), l)); });
   return o;
-})() : mix(litLod('env', dirUV(r), l), roomRefl(p, r, l), insideAt(p));
+})() : mix(hallAt ? mix(litLod('env', dirUV(r), l), litLod('envin', dirUV(r), l), hallAt(p)) : litLod('env', dirUV(r), l), roomRefl(p, r, l), insideAt(p));
 const lum = (c) => dot(c, vec3(.2126, .7152, .0722));
 // picture: AgX like the Blender renders, a little contrast and saturation
 const gradeExact = (hdr) => { const d = sRGBTransferOETF(clamp(agxToneMapping(hdr, float(1)), 0, 1)), k = mix(d, smoothstep(0, 1, d), .22); return mix(vec3(lum(k)), k, 1.06); };
@@ -154,7 +156,7 @@ const glassMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite
   const v = normalize(positionWorld.sub(cameraPosition)), n = normalize(normalWorld);
   const fr = clamp(pow(float(1).sub(abs(dot(n, v))), 5).mul(.88).add(.08), 0, 1), a = float(1).sub(float(1).sub(fr).mul(.955));
   const r = reflect(v, n), camIn = insideAt(cameraPosition);
-  const R = mix(litLod('env', dirUV(r), 0), roomRefl(positionWorld.add(r.mul(.02)), r, 0), camIn);
+  const R = mix(hallAt ? mix(litLod('env', dirUV(r), 0), litLod('envin', dirUV(r), 0), hallAt(cameraPosition)) : litLod('env', dirUV(r), 0), roomRefl(positionWorld.add(r.mul(.02)), r, 0), camIn);
   glassMat.colorNode = paint(R.mul(fr).div(a), a);
 }
 for (const m of man.mesh) {
@@ -337,7 +339,7 @@ ring.material.colorNode = LITE ? vec4(1, 1, 1, .85) : vec4(2, 2, 2, .8); ring.vi
 let draw = () => renderer.render(scene, camera);
 if (!LITE) {
   const pipeline = new THREE.RenderPipeline(renderer), col = pass(scene, camera).getTextureNode();
-  const glow = bloom(col.mul(uAdapt), .12, .5, 1.6);
+  const glow = bloom(col.mul(uAdapt), H.glow ?? .12, .5, 1.6);
   pipeline.outputColorTransform = false;
   pipeline.outputNode = vec4(grade(col.rgb.mul(uAdapt).add(glow.rgb)).add(interleavedGradientNoise(screenCoordinate.xy).sub(.5).div(255)), 1);
   draw = () => pipeline.render();

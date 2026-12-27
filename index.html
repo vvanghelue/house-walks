@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>House walks</title>
-<meta name="description" content="Walk through famous modern houses in the browser, on a phone or in a VR headset: Fallingwater by Frank Lloyd Wright and the Farnsworth House by Mies van der Rohe. Modelled in Blender, light baked with Cycles, drawn with three.js.">
+<meta name="description" content="Walk through famous modern houses in the browser, on a phone or in a VR headset: Fallingwater by Frank Lloyd Wright, the Farnsworth House by Mies van der Rohe and the Suteki House by Kengo Kuma. Modelled in Blender, light baked with Cycles, drawn with three.js.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500&display=swap">
 <style>
@@ -22,16 +22,17 @@ li p{margin:0;color:var(--soft)}
 a:hover h2{color:var(--leaf)}
 a:focus-visible{outline:3px solid var(--leaf);outline-offset:6px;border-radius:4px}
 footer{margin-top:clamp(32px,5vw,64px);color:var(--soft)}footer a{color:var(--leaf)}
-@media(min-width:820px){ul{grid-template-columns:1fr 1fr}}
+@media(min-width:820px){ul{grid-template-columns:1fr 1fr}li:first-child{grid-column:1/-1}}
 </style>
 </head>
 <body>
 <main>
 <header>
 <h1>House walks</h1>
-<p>Two modern houses to walk through, from day to dusk. They open in the browser on a computer or a phone, and in VR on a Quest 3.</p>
+<p>Three modern houses to walk through, from day to dusk. They open in the browser on a computer or a phone, and in VR on a Quest 3.</p>
 </header>
 <ul>
+<li><a href="suteki-house/"><img src="suteki-house/preview.jpg" alt="Veranda of the Suteki House at dusk, with the lit hall behind cedar slats and glass" width="1600" height="900"><h2>Suteki House</h2><p>Kengo Kuma, Happy Valley, Oregon, 2017</p></a></li>
 <li><a href="fallingwater/"><img src="fallingwater/preview.jpg" alt="Concrete terraces of Fallingwater above two waterfalls in the forest" width="1600" height="900"><h2>Fallingwater</h2><p>Frank Lloyd Wright, Mill Run, Pennsylvania, 1937</p></a></li>
 <li><a href="farnsworth-house/"><img src="farnsworth-house/preview.jpg" alt="The white steel and glass Farnsworth House among autumn trees" width="1600" height="900"><h2>Farnsworth House</h2><p>Ludwig Mies van der Rohe, Plano, Illinois, 1951</p></a></li>
 </ul>
