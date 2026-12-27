@@ -6,9 +6,9 @@ const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.
 try {
   const p = await b.newPage(), seen = new Set(), t0 = Date.now();
   p.on('console', (m) => { const t = m.text().slice(0, 900); if (/error|warn/.test(m.type()) && !/favicon|404/.test(t) && !seen.has(t) && seen.size < 8) { seen.add(t); console.log(m.type(), t); } });
-  p.on('pageerror', (e) => console.log('PAGEERROR', (e.stack || e.message).slice(0, 900)));
+  let broken = null; p.on('pageerror', (e) => { broken = e; console.log('PAGEERROR', (e.stack || e.message).slice(0, 900)); });
   await p.goto(opt.url ?? `http://localhost:${srv.port}/${house}/${opt.query ?? ''}`);
-  await p.waitForFunction(() => window.tour?.ready, { timeout: 45000, polling: 200 }).catch(async () => { throw new Error('NOT READY ' + await p.evaluate(() => document.getElementById('msg')?.textContent)); });
+  await Promise.race([p.waitForFunction(() => window.tour?.ready, { timeout: 45000, polling: 200 }), new Promise((_, no) => { const k = setInterval(() => { if (broken) { clearInterval(k); no(broken); } }, 300); k.unref(); })]).catch(async () => { throw new Error('NOT READY ' + await p.evaluate(() => document.getElementById('msg')?.textContent)); });
   console.log('ready', Date.now() - t0, 'ms', await p.evaluate(() => tour.renderer.backend.constructor.name)); await p.evaluate(() => { tour.pin = true; });
   for (const v of (opt.views ?? '0:0').split(',').filter(Boolean)) {
     const [i, d = 0] = v.split(':').map(Number); await p.evaluate((i, d) => { tour.go(i, true); tour.dusk = d; }, i, d); await new Promise((r) => setTimeout(r, 1100)); await p.screenshot({ path: `${out}-${i}${d ? 'd' : ''}.png` });

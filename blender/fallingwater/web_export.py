@@ -1,5 +1,5 @@
 """Step 3 of the web version: encode baked light, textures and geometry for the viewer.
-blender -b bake/web.blend -P web_export.py -- bake <data dir> [textures|geometry]       (both parts by default; they can run side by side)
+blender -b bake/web.blend -P web_export.py -- bake <data dir> [textures|geometry] [names]     (both parts by default; names: only these pictures, for example A_day,A_dusk)
 Then web_pack.mjs writes the final geometry files."""
 import bpy, sys, os, json, math
 import numpy as np
@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path
 from common import F
 from webenc import *
 import house, site_model
-A = sys.argv[sys.argv.index('--') + 1:]; BK, DATA = os.path.abspath(A[0]), os.path.abspath(A[1]); PART = A[2] if len(A) > 2 else ''
+A = sys.argv[sys.argv.index('--') + 1:]; BK, DATA = os.path.abspath(A[0]), os.path.abspath(A[1]); PART = A[2] if len(A) > 2 else ''; ONLY = A[3].split(',') if len(A) > 3 else None
 os.makedirs(DATA, exist_ok=True); CX, CY, RN = -4.0, 0.0, 44.0
 man = {'tex': {}, 'mesh': [], 'centre': [CX, CY], 'near': RN}; O = Out(BK, DATA, man); put = O.put
 load = lambda n: np.load(os.path.join(BK, n + '.npy')); D = bpy.data.objects
@@ -18,15 +18,18 @@ def mesh(n):
 
 # ---------------------------------------------------------------- textures
 if PART != 'geometry':
+    if ONLY:                                       # skip the other pictures
+        full = O.image; O.image = lambda n, *r: full(n, *r) if n in ONLY else None; keep = load; load = lambda n: keep(n) if n in ONLY or n[:3] in ('alb', 'flo', 'tex') else np.zeros((4, 4, 3), np.float32)
     for g in 'ABCS':
         me = D['web_' + g].data; me.calc_loop_triangles(); tl = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('loops', tl)
         uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers['light'].data.foreach_get('uv', uv); tri = uv.reshape(-1, 2)[tl].reshape(-1, 3, 2)
-        for m, S in (('day', 2.0), ('dusk', 1.5)): O.image(f'{g}_{m}', clean_edges(load(f'{g}_{m}'), tri), S, 92)
+        for m, S in (('day', 2.0), ('dusk', 1.5)): O.image(f'{g}_{m}', clean_edges(load(f'{g}_{m}'), tri) if not ONLY or f'{g}_{m}' in ONLY else 0, S, 97)
     for m, SP in (('day', 4.0), ('dusk', 1.5)):
         O.image(f'ground_{m}', load(f'ground_{m}'), 2.0 if m == 'day' else .4, 84); O.image(f'pano_{m}', load(f'pano_{m}'), SP, 86)
         for n in ('env', 'envin', 'envpool', 'envup'): O.image(f'{n}_{m}', load(f'{n}_{m}'), SP, 84)
     O.image('albedo', load('albedo'), .6, 80); O.image('floor', load('floor'), .5, 84); O.image('walnut', load('tex_walnut'), .4, 84); O.image('concrete', load('tex_concrete'), 1.0, 86)
     for n in ('bark', 'stone', 'boulder'): O.image(n, load('tex_' + n), 2.5, 82)
+    if ONLY: man['tex'] = {**json.load(open(os.path.join(BK, 'tex.json'))), **man['tex']}
     json.dump(man['tex'], open(os.path.join(BK, 'tex.json'), 'w'))
 if PART == 'textures': sys.exit(0)
 

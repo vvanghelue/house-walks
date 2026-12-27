@@ -125,18 +125,22 @@ export function setup({ renderer, scene, camera, me, stick, walk, light, thin, d
 
   // ---------------------------------------------------------------- 90 images per second: a few pixels fewer first, then thinner leaves and grass and a softer edge of the view
   const LEVELS = [[1, 1, 1, 0], [.95, 1, 1, 0], [.9, 1, 1, .2], [.86, 1, .9, .3], [.82, .9, .8, .4], [.78, .8, .7, .5], [.72, .6, .5, .8], [.66, .45, .3, 1]];   // size of the picture, leaves, grass, foveation
-  let acc = 0, cnt = 0, calm = 0, bad = 0, skip = 0, hold = 2, tried = 99, hz = HZ;
+  let acc = 0, cnt = 0, calm = 0, bad = 0, skip = 0, hold = 2, tried = 99, hz = HZ, from = null, wait = 0, vain = 0;
   function level(i) { const [r, l, g, f] = LEVELS[i], [, l0, g0] = LEVELS[api.level]; api.level = i; api.res = r; if (l !== l0 || g !== g0) density(l, g); xr.setFoveation(Math.max(f, api.foveation)); skip = 20; acc = cnt = bad = 0; }
+  api.set = level;
   function govern(ms) {
     if (ms > 200) return; if (skip > 0) { skip--; return; }                                  // the hitch of a change says nothing about the load
     acc += ms; cnt++;
     if (cnt < hz * .6) return;
     const fps = 1000 * cnt / acc; api.stats = { fps: +fps.toFixed(1), level: api.level }; acc = cnt = 0; tried++;
     if (api.pin) return;
+    // a softer picture that is not faster means that the missing frames come from elsewhere: go back up and leave it alone for a while
+    if (from && --wait <= 0) { const f = from; from = null; if (fps < f.fps * 1.025 && f.fps > hz * .88) { level(f.level); vain = 12; return; } }
+    if (vain > 0) { vain--; if (fps > hz * .88) return; vain = 0; }
     if (fps < hz * .98) {
       calm = 0; if (fps > hz * .93 && ++bad < 2) return;                                       // a short dip must come back once more to count
       if (tried < 5) hold = Math.min(hold * 2, 48);                                            // the last step up was too much: wait longer before the next one
-      tried = 99; level(Math.min(LEVELS.length - 1, api.level + (fps < hz * .78 ? 2 : 1)));
+      tried = 99; from = { fps, level: api.level }; wait = 1; level(Math.min(LEVELS.length - 1, api.level + (fps < hz * .78 ? 2 : 1)));
     } else { bad = 0; if (api.level > 0 && ++calm >= hold) { calm = tried = 0; level(api.level - 1); } }
   }
 

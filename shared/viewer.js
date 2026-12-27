@@ -185,6 +185,7 @@ const heightTex = (() => {                         // the same heights for the g
   const n = man.height ? (man.height.n - 1) / (LITE ? 2 : 1) : LITE ? 80 : 160, g = new THREE.PlaneGeometry(2 * RN, 2 * RN, n, n).rotateX(-Math.PI / 2).translate(CX, 0, -CY), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, groundH(p.getX(i) / F, -p.getZ(i) / F) * F);
   if (H.ground) g.computeVertexNormals();
+  if (LITE && man.height?.idx) g.setIndex(new THREE.BufferAttribute(arr(Uint32Array, man.height.idx), 1));   // same picture, triangles only where the ground bends
   const m = new THREE.MeshBasicNodeMaterial(), c = groundUV(positionWorld);
   KIT.groundH = groundH; KIT.heightTex = heightTex;
   const soil = dec(texture(T.albedo, c), S('albedo')).mul(lit('ground', c)); m.colorNode = paint(H.ground ? H.ground(KIT, soil) : soil);
@@ -304,21 +305,22 @@ for (const [k, b] of Object.entries(man.leaf)) {
   }
 }
 // headset: each cell shows fewer, larger leaves and fewer twigs with distance; near cells are drawn first
-const LOD = PHONE ? [14, 30] : [5, 13];           // metres; a phone draws one picture, not two
+const LOD = PHONE ? [14, 30] : H.leafLod ?? [5, 13];           // metres; a phone draws one picture, not two
 let leafK = 1, lawnK = 1, thinned = [1e9, 0, 0, 0];
 function thin(x, y, z) {
   if (Math.hypot(x - thinned[0], z - thinned[2]) < 1.2 && Math.abs(y - thinned[1]) < .8 && thinned[3] === leafK + lawnK) return;   // never while only the head moves
   thinned = [x, y, z, leafK + lawnK];
   lawns.forEach((f, i) => { f.g.instanceCount = Math.round(f.n * lawnK * (H.lawnShare?.(i, y / F) ?? 1)); });
+  const share = H.leafShare?.(x / F, -z / F, y / F) ?? 1; H.near?.(x, y, z);
   for (const e of cells) {
     const d = Math.max(0, Math.hypot(e.c[0] - x, e.c[1] - y, e.c[2] - z) - e.c[3] * .6);
     e.o.renderOrder = 1 + Math.min(3, d / 40);
-    const f = Math.min(KEEP, Math.max(.16, 9 / (d + 1))) * leafK;
-    if (e.w) { if (d > 15) e.o.geometry.setDrawRange(...e.w.far); else e.o.geometry.setDrawRange(e.w.start, e.w.limb + Math.floor(e.w.twig / 3 * f * .75) * 3); }
+    const f = Math.min(KEEP, Math.max(H.leafMin ?? .16, 9 / (d + 1))) * leafK * share;
+    if (e.w) { if (d > 15 * share ** 2) e.o.geometry.setDrawRange(...e.w.far); else e.o.geometry.setDrawRange(e.w.start, e.w.limb + Math.floor(e.w.twig / 3 * f * .75) * 3); }
     else {
       const litter = e.k === 'litter', t = litter ? 1 : d < LOD[0] ? 0 : d < LOD[1] ? 1 : 2, [ix, n, grow] = e.lod[t], g = e.o.geometry;   // whole leaf, two triangles, one triangle
       if (g.index !== ix) g.setIndex(ix);
-      e.o.material = SOUP[t < 2 && !litter ? 0 : 1]; g.setDrawRange(0, Math.ceil(e.n * (litter ? 1 : f / KEEP)) * n); e.o.userData.grow = litter ? 1.4 : grow * f ** -.36;
+      e.o.material = SOUP[t < 2 && !litter ? 0 : 1]; g.setDrawRange(0, Math.ceil(e.n * (litter ? 1 : f / KEEP)) * n); e.o.userData.grow = litter ? 1.4 : grow * f ** -.36 * (H.leafSize ?? 1);
     }
   }
 }

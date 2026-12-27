@@ -9,6 +9,7 @@ export const room = { x: [12.6, 50.45], y: [.45, 45.2], z: [0, 7.6], eye: [33, 2
 const detail = ({ T, S, dec }, name, uv) => dec(texture(T[name], uv), S(name));      // mean 1
 // a texture on a rough surface: from above, and from the side
 const wrapped = (K, name, size, w = positionWorld, n = abs(normalWorld)) => {
+  if (K.LITE) return detail(K, name, mix(vec2(w.x.add(w.z.mul(.8)), w.y), w.xz, step(.7, n.y)).div(size));   // one read is enough in the headset
   const top = detail(K, name, w.xz.div(size)), side = detail(K, name, vec2(w.x.add(w.z.mul(.8)).div(size), w.y.div(size)));
   return mix(side, top, smoothstep(.55, .85, n.y));
 };
@@ -24,6 +25,11 @@ export function materials(K) {
     'Bark': () => [flat(.10, .085, .07), 0, 0], 'Coffer panel': () => [flat(.8, .7, .5), 0, 0, both(lamp.mul(.5), lamp.mul(4))],
   };
 }
+
+// headset and phone: fewer, larger leaves (fewer still seen through the windows); beyond a few metres a stone is only its front
+export const leafSize = 1.1, leafLod = [3.5, 9], leafMin = .12, leafShare = (x, y, h) => indoors(x, y, h) ? .5 : .68;
+const walls = [];
+export const near = (x, y, z) => { for (const [g, s] of walls) g.setDrawRange(0, Math.hypot(s[0] - x, s[1] - y, s[2] - z) - s[3] > 3 ? 6 : Infinity); };
 
 export const ground = (K, soil) => soil.mul(mix(vec3(1), wrapped(K, 'boulder', 3.2), .75));
 
@@ -45,7 +51,7 @@ function masonry(K) {
   for (const s of man.stones) {
     const g = new THREE.InstancedBufferGeometry(); g.setIndex(g0.index); g.setAttribute('position', g0.attributes.position); g.setAttribute('kind', g0.attributes.kind); g.instanceCount = s.n;
     g.setAttribute('sa', new THREE.InstancedBufferAttribute(arr(Float32Array, s.a), 4)); g.setAttribute('sb', new THREE.InstancedBufferAttribute(arr(Uint8Array, s.b), 4, true)); g.setAttribute('sc', new THREE.InstancedBufferAttribute(arr(Float32Array, s.c), 2)); g.setAttribute('suv', new THREE.InstancedBufferAttribute(arr(Uint16Array, s.uv), 4, true));
-    const o = new THREE.Mesh(g, m); o.matrixAutoUpdate = false; bound(o, s.sphere); scene.add(o);
+    const o = new THREE.Mesh(g, m); o.matrixAutoUpdate = false; bound(o, s.sphere); scene.add(o); walls.push([g, s.sphere]);
   }
 }
 
@@ -67,7 +73,7 @@ function waterTexture() {
 export function scenery(K) {
   const { arr, man, scene, LITE, still, paint, both, dec, lit, litLod, dirUV, groundUV, heightTex, F } = K, LO = vec3(...man.box[0]), SPAN = vec3(...man.box[1].map((v, i) => v - man.box[0][i])), now = still ? float(0) : time, W = waterTexture();
   masonry(K);
-  const geo = (b, attrs) => { const g = new THREE.BufferGeometry(); for (const [n, C, k, norm] of attrs) g.setAttribute(n === 'pos' ? 'position' : n === 'nor' ? 'normal' : n, new THREE.BufferAttribute(arr(C, b[n]), k, norm)); g.setIndex(new THREE.BufferAttribute(arr(Uint32Array, b.idx), 1)); return g; };
+  const geo = (b, attrs) => { const g = new THREE.BufferGeometry(); for (const [n, C, k, norm] of attrs) g.setAttribute(n === 'pos' ? 'position' : n === 'nor' ? 'normal' : n, k === 1 ? new THREE.BufferAttribute(Float32Array.from(arr(C, b[n]), (v) => v / 255), 1) : new THREE.BufferAttribute(arr(C, b[n]), k, norm)); g.setIndex(new THREE.BufferAttribute(arr(Uint32Array, b.idx), 1)); return g; };
   const baked = (s) => varying(both(dec(attribute('day', 'vec4'), s[0]), dec(attribute('dusk', 'vec4'), s[1]))), Q = [['pos', Uint16Array, 4, true], ['nor', Int8Array, 4, true], ['day', Uint8Array, 4, true], ['dusk', Uint8Array, 4, true]];
   const add = (g, m, order = 0) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.matrixAutoUpdate = false; o.renderOrder = order; scene.add(o); return o; }, place = () => attribute('position', 'vec4').xyz.mul(SPAN).add(LO);
   {                                                // boulders and ledges: colour and light per vertex, grain from a texture
@@ -98,11 +104,16 @@ export function scenery(K) {
 // ------------------------------------------------------------------ walking
 export const walk = (K) => gridWalk(K);
 export const views = [
-  ['The falls', [-90, -58], [6, -1], .03, -22.9], ['Stream bed', [-31, -26], [17, 4], .24, -28.9], ['Bridge', [103, -4], [45, 18], 0, -.9], ['Entry', [55.5, 39.6], [41, 39], .02, -1.4], ['Living room', [45, 33.5], [19, 9.5], -.04, 0],
-  ['Hearth', [33, 21], [14, 34], -.09, 0], ['Stream stair', [53.6, 11.2], [40, 11.3], .30, -9.65], ['Master terrace', [31, -2.5], [30, 40], .03, 9.2], ['Study', [11.8, 42.5], [4, 37.5], -.12, 17.3],
+  ['The falls', [-90, -58], [6, -1], .03, -22.9], ['Stream bed', [-31, -26], [17, 4], .24, -28.9], ['Bridge', [103, -4], [45, 18], 0, -.9], ['Entry', [46.5, 39.8], [41.5, 34.5], .02, -1.4], ['Living room', [45, 33.5], [19, 9.5], -.04, 0],
+  ['Hearth', [33, 21], [14, 34], -.09, 0], ['Stream stair', [53.6, 11.2], [40, 11.3], .30, -9.65], ['Master terrace', [31, -2.5], [30, 40], .03, 9.2], ['Study', [12, 48], [5, 39], -.05, 17.3],
 ];
-const ROOMS = [[12.6, 50.5, .5, 49.2, 0], [2.7, 14.7, 37.7, 53.6, 0], [38.4, 51, 37.8, 47, -1.4], [14.6, 31.4, 23.6, 41.5, 9.2], [31.4, 51.9, 22.4, 50.5, 9.2], [14.6, 31.4, 41.5, 54.5, 9.2], [2.7, 14.6, 37, 53.6, 9.2], [33.9, 40.8, 50.5, 71.5, 9.2], [16.6, 43.5, 40.8, 53, 17.3], [2.8, 16.6, 38.4, 53.5, 17.3]];
-export function eye(x, y, h, dusk) {               // the eye opens in the house by day, closes in the lit house at dusk
-  const inn = ROOMS.some(([a, b, c, d, z]) => x > a && x < b && y > c && y < d && h > z - 1.6 && h < z + 7) ? 1 : 0;
-  return 1 + inn * ((1 - dusk) * 1.15 + dusk * -.45);
+// [x0, x1, y0, y1, floor, gain by day, gain at dusk]: the eye opens in the rooms by day (most in the entry, a stone passage), closes in the lit rooms at dusk and on the sunny terraces. First match wins.
+const ZONES = [
+  [38.4, 51, 37.8, 47, -1.4, 5.5, .55], [2.8, 16.6, 38.4, 53.5, 17.3, 3, .55], [16.6, 43.5, 40.8, 53, 17.3, 3, .55], [12.6, 50.5, .5, 49.2, 0, 2.15, .55], [2.7, 14.7, 37.7, 53.6, 0, 2.15, .55],
+  [14.6, 31.4, 23.6, 41.5, 9.2, 2.15, .55], [31.4, 51.9, 22.4, 50.5, 9.2, 2.15, .55], [14.6, 31.4, 41.5, 54.5, 9.2, 2.15, .55], [2.7, 14.6, 37, 53.6, 9.2, 2.15, .55], [33.9, 40.8, 50.5, 71.5, 9.2, 2.15, .55],
+  [-14, 52, -18, 23.6, 9.2, .68, 1], [-20, 56, -22, 41, 17.3, .68, 1],
+];
+const zone = (x, y, h) => ZONES.find(([a, b, c, d, f]) => x > a && x < b && y > c && y < d && h > f - 1.6 && h < f + 7), indoors = (x, y, h) => (zone(x, y, h)?.[5] ?? 0) > 1;
+export function eye(x, y, h, dusk) {
+  const z = zone(x, y, h); return z ? z[5] + (z[6] - z[5]) * dusk : 1;
 }

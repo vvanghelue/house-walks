@@ -16,11 +16,11 @@ const put = (a) => {                               // [byte offset, element coun
 };
 const get = (C, [o, n]) => new C(bin, o, n);
 let seed = 7; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-const CELL = 16, KEEP = { leaf: .46, rhodo: .36, fern: .34, litter: .3 }, [LO, HI] = man.box, dec = (v, a) => LO[a] + v / 65535 * (HI[a] - LO[a]);
+const CELL = 26, KEEP = { leaf: .29, rhodo: .27, fern: .26, litter: .3 }, [LO, HI] = man.box, dec = (v, a) => LO[a] + v / 65535 * (HI[a] - LO[a]);
 const FIELD = { pos: Uint16Array, nor: Int8Array, day: Uint8Array, dusk: Uint8Array, idx: Uint32Array, uv: Float32Array, fade: Uint8Array, quat: Int8Array };
 const copy = (o, special = {}) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) && (special[k] ?? FIELD[k]) ? put(get(special[k] ?? FIELD[k], v)) : v]));
 const F3 = { pos: Float32Array };
-const common = (o) => { o.stones = man.stones.map((c) => ({ ...c, a: put(get(Float32Array, c.a)), b: put(get(Uint8Array, c.b)), c: put(get(Float32Array, c.c)), uv: put(get(Uint16Array, c.uv)) }));
+const common = (o) => { o.stones = man.stones.map((c) => c.merged ? { n: c.n, sphere: c.sphere, a: put(c.merged[0]), b: put(c.merged[1]), c: put(c.merged[2]), uv: put(c.merged[3]) } : ({ ...c, a: put(get(Float32Array, c.a)), b: put(get(Uint8Array, c.b)), c: put(get(Float32Array, c.c)), uv: put(get(Uint16Array, c.uv)) }));
   o.height = { ...man.height, z: put(get(Uint16Array, man.height.z)) }; o.water = man.water.map((w) => copy(w, F3)); o.fall = copy(man.fall); o.foam = copy(man.foam, F3);
   o.nav = { ...man.nav, z: put(get(Int16Array, man.nav.z)) }; o.solid = { ...man.solid, bits: put(get(Uint8Array, man.solid.bits)) }; };
 const slim = (m, share, error) => {         // simplified copy without its unused vertices
@@ -38,7 +38,23 @@ const save = (o, name) => { const text = JSON.stringify(zlib.gzipSync(Buffer.con
 }
 const out = { ...man, vr: true };
 
-common(out); out.rock = slim(man.rock, .5, .03);
+{                                                  // headset: neighbouring groups of stones share one draw, every draw costs processor time
+  const near = new Map(), join = (C, k, g) => { const p = g.map((s) => get(C, s[k])), d = new C(p.reduce((n, a) => n + a.length, 0)); let i = 0; for (const a of p) { d.set(a, i); i += a.length; } return d; };
+  for (const s of man.stones) { const k = [0, 1, 2].map((a) => Math.floor(s.sphere[a] / [5, 5, 5][a])).join(); (near.get(k) ?? near.set(k, []).get(k)).push(s); }
+  man.stones = [...near.values()].map((g) => {
+    const lo = [0, 1, 2].map((a) => Math.min(...g.map((s) => s.sphere[a] - s.sphere[3]))), hi = [0, 1, 2].map((a) => Math.max(...g.map((s) => s.sphere[a] + s.sphere[3]))), c = lo.map((v, a) => (v + hi[a]) / 2);
+    return { n: g.reduce((n, s) => n + s.n, 0), merged: [join(Float32Array, 'a', g), join(Uint8Array, 'b', g), join(Float32Array, 'c', g), join(Uint16Array, 'uv', g)], sphere: [...c, Math.max(...g.map((s) => Math.hypot(...c.map((v, a) => v - s.sphere[a])) + s.sphere[3]))] };
+  });
+  console.log('stones in', man.stones.length, 'groups');
+}
+common(out);
+{                                                  // headset: the ground with triangles only where it bends (the grid of the viewer, every second height)
+  const { n, lo, hi } = man.height, h = get(Uint16Array, man.height.z), m = (n - 1) / 2 + 1, R = man.near, V = new Float32Array(m * m * 3), I = new Uint32Array((m - 1) ** 2 * 6); let o = 0;
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) V.set([2 * R * i / (m - 1), (lo + h[(n - 1 - j * 2) * n + i * 2] / 65535 * (hi - lo)), 2 * R * j / (m - 1)], (j * m + i) * 3);
+  for (let j = 0; j < m - 1; j++) for (let i = 0; i < m - 1; i++) { const a = j * m + i, b = a + m; I.set([a, b, a + 1, b, b + 1, a + 1], o); o += 6; }   // same corners as PlaneGeometry
+  const s = MS.simplify(I, V, 3, 3 * 20000, .05, ['ErrorAbsolute', 'LockBorder'])[0]; out.height.idx = put(s); console.log('ground', I.length / 3, '->', s.length / 3, 'triangles');
+}
+out.rock = slim(man.rock, .5, .03);
 const SIMPLER = { 'Cream wool': .5, 'Red wool': .5, 'Gold wool': .5 };
 let tris = 0;
 out.mesh = man.mesh.map((m) => {
@@ -63,7 +79,7 @@ for (const [k, b] of Object.entries(man.leaf)) {
     const key = k === 'litter' ? 0 : Math.floor(dec(src.pos[i * 4], 0) / CELL) + ',' + Math.floor(dec(src.pos[i * 4 + 2], 2) / CELL);
     (cells.get(key) ?? cells.set(key, []).get(key)).push(i);
   }
-  const small = [...cells].filter(([, v]) => v.length < 1500);          // sparse border cells share one draw
+  const small = [...cells].filter(([, v]) => v.length < 3000);          // sparse border cells share one draw
   if (small.length > 1) { for (const [key] of small) cells.delete(key); cells.set('rest', small.flatMap(([, v]) => v)); }
   out.leaf[k] = [...cells.values()].map((v) => {
     for (let i = v.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [v[i], v[j]] = [v[j], v[i]]; }   // any prefix is an even sample
@@ -84,10 +100,10 @@ for (const [k, b] of Object.entries(man.leaf)) {
   for (let i = 0; i < ix.length; i += 3) { const r = root(ix[i]); (comp.get(r) ?? comp.set(r, []).get(r)).push(ix[i], ix[i + 1], ix[i + 2]); }
   const cells = new Map(), cell = (x, zz) => { const k = Math.floor(x / CELL) + ',' + Math.floor(zz / CELL); return cells.get(k) ?? cells.set(k, { limb: [], twig: [] }).get(k); };
   const limbs = [];
-  for (const t of comp.values()) if (t.length > 9 * 3) for (const i of t) limbs.push(i); else { if (rnd() < .6) cell(V[t[0] * 3], V[t[0] * 3 + 2]).twig.push(t); }
-  const s = MS.simplify(new Uint32Array(limbs), V, 3, Math.floor(limbs.length * .22 / 3) * 3, .006)[0];
+  for (const t of comp.values()) if (t.length > 9 * 3) for (const i of t) limbs.push(i); else { if (rnd() < .4) cell(V[t[0] * 3], V[t[0] * 3 + 2]).twig.push(t); }
+  const s = MS.simplify(new Uint32Array(limbs), V, 3, Math.floor(limbs.length * .16 / 3) * 3, .010)[0];
   for (let i = 0; i < s.length; i += 3) cell(V[s[i] * 3], V[s[i] * 3 + 2]).limb.push(s[i], s[i + 1], s[i + 2]);
-  const f = MS.simplify(s, V, 3, Math.floor(s.length * .4 / 3) * 3, .012)[0];   // for the cells far from the visitor
+  const f = MS.simplify(s, V, 3, Math.floor(s.length * .35 / 3) * 3, .012)[0];   // for the cells far from the visitor
   for (const c of cells.values()) c.far = [];
   for (let i = 0; i < f.length; i += 3) cell(V[f[i] * 3], V[f[i] * 3 + 2]).far?.push(f[i], f[i + 1], f[i + 2]);
   const remap = new Int32Array(nv).fill(-1), used = [], all = [], use = (i) => { if (remap[i] < 0) { remap[i] = used.length; used.push(i); } all.push(remap[i]); };
