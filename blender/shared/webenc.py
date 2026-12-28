@@ -11,14 +11,15 @@ lum = lambda c: c @ np.array([.2126, .7152, .0722], np.float32)
 class Out:
     def __init__(self, bake, data, man): self.bake, self.data, self.man, self.blob = bake, data, man, bytearray()
 
-    def image(self, name, arr, S, q=88, sq=False):
+    def image(self, name, arr, S, q=88, sq=False, alpha=None):
         """sq: stored as (value / scale) ^ (1 / 4.4), three times finer steps in dark rooms; the viewer squares the picture first."""
         a = np.asarray(arr, np.float32); h, w = a.shape[:2]
-        im = bpy.data.images.new(name, w, h); im.colorspace_settings.name = 'Non-Color'
+        im = bpy.data.images.new(name, w, h, alpha=alpha is not None); im.colorspace_settings.name = 'Non-Color'
         p = np.ones((h, w, 4), np.float32); p[..., :3] = np.round(np.clip(np.nan_to_num(a) / S, 0, 1) ** (1 / 4.4) * 255) / 255.0 if sq else enc(a, S) / 255.0
+        if alpha is not None: im.alpha_mode = 'CHANNEL_PACKED'; p[..., 3] = np.clip(alpha, 0, 1)
         im.pixels.foreach_set(p.ravel()); f = os.path.join(self.bake, name + '.png'); im.filepath_raw = f; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im)
         o = os.path.join(self.data, name + '.webp')
-        how = ['-near_lossless', str(-q), '-q', '60', '-m', '4'] if q < 0 else ['-q', str(q), '-m', '4', '-sharp_yuv']                 # negative quality: nearly lossless, for light maps whose thin islands must not mix
+        how = ['-near_lossless', str(-q), '-q', '60', '-m', '4'] if q < 0 else ['-q', str(q), '-m', '4', '-sharp_yuv', *(['-exact'] if alpha is not None else [])]                 # negative quality: nearly lossless, for light maps whose thin islands must not mix
         subprocess.run(['/opt/homebrew/bin/cwebp', '-quiet', '-mt', *how, f, '-o', o], check=True)
         if not os.environ.get('KEEP_PNG'): os.remove(f)
         self.man['tex'][name] = {'scale': S, 'bytes': os.path.getsize(o), **({'sq': 1} if sq else {})}; print(f'{name}: {w}x{h} {os.path.getsize(o)/1e6:.2f} MB', flush=True)
@@ -26,6 +27,15 @@ class Out:
     def put(self, a):
         while len(self.blob) % 4: self.blob.append(0)
         o = len(self.blob); self.blob.extend(np.ascontiguousarray(a).tobytes()); return [o, int(a.size)]
+
+
+def fill_holes(p):
+    """Colour of a premultiplied picture; the empty parts take averages of ever larger blocks around them, so that no edge turns dark."""
+    L = [(p[..., :3], p[..., 3])]
+    while min(L[-1][1].shape) > 2: v, w = L[-1]; h, k = (n + n % 2 for n in w.shape); r = lambda q: np.pad(q, [(0, h - q.shape[0]), (0, k - q.shape[1])] + [(0, 0)] * (q.ndim - 2)).reshape(h // 2, 2, k // 2, 2, *q.shape[2:]).sum((1, 3)); L.append((r(v), r(w)))
+    out = L[-1][0] / np.maximum(L[-1][1], 1e-6)[..., None]
+    for v, w in L[-2::-1]: up = out.repeat(2, 0).repeat(2, 1)[:w.shape[0], :w.shape[1]]; f = np.clip(w * 4, 0, 1)[..., None]; out = v / np.maximum(w, 1e-6)[..., None] * f + up * (1 - f)
+    return out
 
 
 def quat(M):

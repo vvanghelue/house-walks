@@ -60,7 +60,7 @@ async function loadTex(name) {
   const t = new THREE.Texture(bmp);
   t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = !FLAT.test(name);
   t.minFilter = t.generateMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-  t.wrapS = /^env|^pano/.test(name) ? THREE.RepeatWrapping : TILE.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
+  t.wrapS = /^env|^pano|^far/.test(name) ? THREE.RepeatWrapping : TILE.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
   t.wrapT = TILE.test(name) ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
   if (name === 'slab') t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (LITE && FLAT.test(name)) {         // light maps: only a few smaller levels, so that thin lines do not flicker far away and islands do not mix
@@ -133,19 +133,19 @@ const KIT = { THREE, F, LITE, PHONE, VR, still, man, arr, T, S, dec, lit, litLod
 const wood = (n, w, h) => dec(texture(T[n], tuv.div(vec2(w, h))), S(n));
 const flat = (r, g, b) => vec3(r, g, b);
 Object.assign(KIT, { wood, flat });
-// colour, specular at normal incidence, blur of the reflection, own light
+// colour, specular at normal incidence, blur of the reflection, own light, share of the reflection kept
 const MATS = H.materials(KIT);
 function houseMaterial(name, group) {
   const m = new THREE.MeshBasicNodeMaterial({ side: H.twoSided?.includes(name) ? THREE.DoubleSide : THREE.FrontSide });
   m.name = name;
-  const [albedo, f0, blur, glow] = MATS[name](group);
+  const [albedo, f0, blur, glow, shine = 1] = MATS[name](group);
   const light = group === 'metal' ? both(vec3(1.1), vec3(.11)) : lit(group, luv);
   let c = albedo.mul(light);
   if (f0) {
     const v = normalize(positionWorld.sub(cameraPosition)), n = normalize(normalWorld), nv = clamp(dot(n, v).negate(), 0, 1);
     const fr = float(f0).add(pow(float(1).sub(nv), 5).mul((f0 > .3 ? 1 : .55) - f0));
-    const occ = group === 'metal' ? float(1) : smoothstep(0, f0 > .3 ? .12 : .32, lum(light));
-    c = c.add(refl(positionWorld, reflect(v, n), blur).mul(fr).mul(occ));
+    const occ = group === 'metal' || H.metals?.includes(name) ? float(1) : smoothstep(0, f0 > .3 ? .12 : .32, lum(light));
+    c = c.add(refl(positionWorld, reflect(v, n), blur).mul(fr).mul(occ).mul(shine));
   }
   if (glow) c = c.add(glow);
   m.colorNode = paint(c);
@@ -192,16 +192,16 @@ const heightTex = (() => {                         // the same heights for the g
   KIT.groundH = groundH; KIT.heightTex = heightTex;
   const soil = dec(texture(T.albedo, c), S('albedo')).mul(lit('ground', c)); m.colorNode = paint(H.ground ? H.ground(KIT, soil) : soil);
   const lawn = new THREE.Mesh(g, m); lawn.renderOrder = LITE ? 4.4 : 0; scene.add(lawn);   // headset: drawn after what hides it
-  // dome around the near zone: the panorama starts at a given share of its full height
-  const A = LITE ? 72 : 128, NV = LITE ? 24 : 48, R = RN - .4, e0 = (H.horizon - .5) * Math.PI, pos = [], u = [], ix = [];
+  // dome around the near zone: the panorama starts at a given share of its full height. A house with a distant view gives its top too: a picture with holes, in front of what the house draws at infinity
+  const A = LITE ? 72 : 128, NV = LITE ? 24 : 48, R = RN - .4, e0 = (H.horizon - .5) * Math.PI, e1 = ((H.horizonTop ?? 1) - .5) * Math.PI, pos = [], u = [], ix = [];
   for (let j = 0; j <= NV; j++) for (let i = 0; i <= A; i++) {
-    const e = e0 + (Math.PI / 2 - e0) * j / NV, a = (i / A - .5) * Math.PI * 2;
+    const e = e0 + (e1 - e0) * j / NV, a = (i / A - .5) * Math.PI * 2;
     pos.push(CX + R * Math.cos(e) * Math.sin(a), 2.6 + R * Math.sin(e), -CY - R * Math.cos(e) * Math.cos(a)); u.push(i / A, j / NV);
     if (i < A && j < NV) { const k = j * (A + 1) + i; ix.push(k, k + 1, k + A + 1, k + 1, k + A + 2, k + A + 1); }
   }
   const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); s.setIndex(ix);
-  const sm = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); sm.colorNode = paint(lit('pano', uv()));
-  const dome = new THREE.Mesh(s, sm); dome.renderOrder = LITE ? 4.5 : 0; scene.add(dome);
+  const sm = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); sm.colorNode = paint(lit('pano', uv()), H.horizonTop ? texture(T.pano_day, uv()).a : 1); if (H.horizonTop) { sm.transparent = true; sm.depthWrite = false; }
+  const dome = new THREE.Mesh(s, sm); dome.renderOrder = H.horizonTop ? 4.6 : LITE ? 4.5 : 0; scene.add(dome);
 }
 
 // ------------------------------------------------------------------ trees: every leaf is an instance with its own baked light
